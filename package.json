@@ -1,6 +1,6 @@
 {
   "name": "mdedit",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Markdown editor with Mermaid preview and CSS-styled PDF export",
   "main": "./out/main/index.js",
   "author": "mdedit",
