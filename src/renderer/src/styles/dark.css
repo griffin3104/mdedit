@@ -1,0 +1,118 @@
+/* mdedit プレビュースタイル「ダーク」
+ * このCSSがプレビューとPDFの見た目をすべて決めます。
+ * エクスポートして書き足し、インポートすると反映されます。
+ *
+ * 主なクラス:
+ *   .markdown-body        本文全体
+ *   .callout / .callout-<種類> / .callout-title / .callout-content   コールアウト
+ *   mark                  ==ハイライト==
+ *   .tag                  #タグ
+ *   .wikilink             [[ウィキリンク]]
+ *   .mermaid              Mermaid図
+ *   .mermaid-error        Mermaidの書き方エラー（PDFでは非表示にしてもよい）
+ *   .page-break           <!-- pagebreak -->
+ *   .hljs-*               コードの色分け
+ *
+ * PDF: 用紙はA4固定です（@page の size は無視されます）。余白は @page の margin で指定します。
+ */
+
+@page {
+  margin: 20mm 18mm;
+}
+
+:root {
+  /* Mermaid図のテーマ: default | neutral | dark | forest | base */
+  --mermaid-theme: dark;
+  /* base テーマのときは --mermaid-<themeVariable名をケバブケースで> で色を指定できます
+   * 例: --mermaid-primary-color: #f4e8d0; */
+}
+
+.markdown-body {
+  background: #1e1f22;
+  color: #d8d8d8;
+  font-family: "Hiragino Sans", "Yu Gothic", "YuGothic", sans-serif;
+  font-size: 11pt;
+  line-height: 1.8;
+  padding: 2.5em 3em;
+  max-width: 48em;
+  margin: 0 auto;
+  word-wrap: break-word;
+}
+
+@media print {
+  .markdown-body { padding: 0; max-width: none; }
+  html, body { background: #1e1f22; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .mermaid-error { display: none; }
+}
+
+.markdown-body h1, .markdown-body h2, .markdown-body h3,
+.markdown-body h4, .markdown-body h5, .markdown-body h6 {
+  font-family: "Hiragino Sans", "Yu Gothic", "YuGothic", sans-serif;
+  line-height: 1.4;
+  margin: 1.6em 0 0.6em;
+  break-after: avoid;
+}
+.markdown-body h1 { font-size: 1.8em; border-bottom: 2px solid #888; padding-bottom: .2em; }
+.markdown-body h2 { font-size: 1.45em; border-bottom: 1px solid #555; padding-bottom: .15em; }
+.markdown-body h3 { font-size: 1.2em; }
+
+.markdown-body a { color: #7fb0ff; }
+.markdown-body img { max-width: 100%; }
+.markdown-body hr { border: 0; border-top: 1px solid #444; margin: 2em 0; }
+
+.markdown-body blockquote {
+  margin: 1em 0; padding: .2em 1em;
+  border-left: 4px solid #555; color: #aaa;
+}
+
+.markdown-body table { border-collapse: collapse; margin: 1em 0; break-inside: avoid; }
+.markdown-body th, .markdown-body td { border: 1px solid #555; padding: .35em .7em; }
+.markdown-body th { background: #2b2d31; }
+
+.markdown-body code {
+  font-family: "SF Mono", Menlo, Consolas, "BIZ UDGothic", monospace;
+  font-size: .9em; background: #2b2d31; padding: .1em .3em; border-radius: 3px;
+}
+.markdown-body pre {
+  background: #26282c; border: 1px solid #3a3d42; border-radius: 4px;
+  padding: .8em 1em; overflow-x: auto; line-height: 1.5; break-inside: avoid;
+}
+.markdown-body pre code { background: none; padding: 0; font-size: .85em; }
+
+.markdown-body mark { background: #6b5d1a; color: #fff; padding: 0 .1em; }
+.markdown-body .tag {
+  color: #c8b2ff; background: #3a3150; border-radius: 1em; padding: 0 .5em; font-size: .9em;
+}
+.markdown-body .wikilink { color: #c8b2ff; text-decoration: underline dotted; }
+.markdown-body .embed-unsupported { color: #999; }
+
+.markdown-body .task-list-item { list-style: none; }
+.markdown-body .task-list-item input { margin: 0 .4em 0 -1.4em; }
+
+.markdown-body .callout {
+  margin: 1em 0; padding: .6em 1em; border-left: 4px solid #4a7bd0;
+  background: #232b38; border-radius: 4px; break-inside: avoid;
+}
+.markdown-body .callout-title { font-weight: bold; margin-bottom: .3em; }
+.markdown-body .callout-content > :first-child { margin-top: 0; }
+.markdown-body .callout-content > :last-child { margin-bottom: 0; }
+.markdown-body .callout-tip, .markdown-body .callout-success { border-color: #2e9b5f; background: #1f3128; }
+.markdown-body .callout-warning, .markdown-body .callout-caution { border-color: #d08a1c; background: #382d1c; }
+.markdown-body .callout-danger, .markdown-body .callout-error, .markdown-body .callout-bug { border-color: #c63d3d; background: #3a2224; }
+.markdown-body .callout-quote { border-color: #999; background: #2a2a2a; }
+
+.markdown-body .mermaid { text-align: center; margin: 1em 0; break-inside: avoid; }
+.markdown-body .mermaid-error {
+  text-align: left; color: #ff8a9a; background: #3a2226; border: 1px solid #6b3640;
+  padding: .5em 1em; font-family: monospace; font-size: .85em; white-space: pre-wrap;
+}
+
+.markdown-body .footnotes { font-size: .9em; color: #aaa; }
+
+/* コードの色分け */
+.hljs-comment, .hljs-quote { color: #7f848e; font-style: italic; }
+.hljs-keyword, .hljs-selector-tag, .hljs-literal { color: #ff7ab2; }
+.hljs-string, .hljs-attr, .hljs-template-variable { color: #98c379; }
+.hljs-number, .hljs-built_in, .hljs-type { color: #e5a35a; }
+.hljs-title, .hljs-section, .hljs-function { color: #61afef; }
+.hljs-meta, .hljs-variable { color: #c678dd; }

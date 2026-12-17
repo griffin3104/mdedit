@@ -1,0 +1,91 @@
+/* アプリ本体の見た目。OSのダーク/ライトに従う（プレビュースタイルとは独立） */
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --bg-bar: #f3f3f5;
+  --fg: #1f1f1f;
+  --border: #d8d8dc;
+  --accent: #3b6fd8;
+  --ed-font: "SF Mono", Menlo, Consolas, "BIZ UDGothic", "Osaka-Mono", monospace;
+  --ed-heading: #1d4fa8;
+  --ed-link: #3b6fd8;
+  --ed-code: #a3336a;
+  --ed-muted: #8a8a8a;
+  --ed-keyword: #a3336a;
+  --ed-string: #2e7d32;
+  --ed-number: #b0581c;
+  --ed-active: rgba(59, 111, 216, 0.06);
+  --ed-selection: rgba(59, 111, 216, 0.22);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1e1f22;
+    --bg-bar: #2b2d31;
+    --fg: #dcdcdc;
+    --border: #3c3f45;
+    --accent: #6b9bff;
+    --ed-heading: #7fb0ff;
+    --ed-link: #7fb0ff;
+    --ed-code: #ff7ab2;
+    --ed-muted: #7f848e;
+    --ed-keyword: #ff7ab2;
+    --ed-string: #98c379;
+    --ed-number: #e5a35a;
+    --ed-active: rgba(255, 255, 255, 0.04);
+    --ed-selection: rgba(107, 155, 255, 0.3);
+  }
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 13px system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", sans-serif; }
+#app { display: flex; flex-direction: column; height: 100%; }
+
+#toolbar {
+  display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center;
+  padding: 6px 10px; background: var(--bg-bar); border-bottom: 1px solid var(--border);
+}
+#toolbar .group { display: flex; gap: 6px; align-items: center; }
+#toolbar .right { margin-left: auto; }
+#toolbar label { display: flex; gap: 4px; align-items: center; }
+#toolbar input, #toolbar select, #toolbar button {
+  font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--border);
+  border-radius: 5px; padding: 3px 8px;
+}
+#toolbar button { cursor: pointer; }
+#toolbar button:hover { border-color: var(--accent); }
+#toolbar button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+#font-family { width: 150px; }
+#font-size { width: 56px; }
+
+#panes { flex: 1; display: flex; min-height: 0; }
+#editor-pane { flex: 0 0 var(--split, 50%); min-width: 0; overflow: hidden; }
+#divider {
+  flex: 0 0 6px; margin: 0 -2.5px; position: relative; z-index: 1;
+  cursor: col-resize; background: linear-gradient(to right, transparent 2.5px, var(--border) 2.5px, var(--border) 3.5px, transparent 3.5px);
+}
+#divider:hover, #divider.dragging { background: linear-gradient(to right, transparent 1.5px, var(--accent) 1.5px, var(--accent) 4.5px, transparent 4.5px); }
+body.resizing { cursor: col-resize; user-select: none; }
+body.resizing #preview-pane { pointer-events: none; }
+#preview-pane { flex: 1 1 0; min-width: 0; overflow: auto; background: #fff; }
+#panes.editor #preview-pane, #panes.editor #divider { display: none; }
+#panes.editor #editor-pane { flex: 1 1 auto; }
+
+.cm-editor { height: 100%; background: var(--bg); color: var(--fg); }
+.cm-editor.cm-focused { outline: none; }
+.cm-scroller { font-family: var(--ed-font); line-height: 1.6; }
+.cm-gutters { background: var(--bg) !important; color: var(--ed-muted) !important; border-right: 1px solid var(--border) !important; }
+.cm-activeLine, .cm-activeLineGutter { background: var(--ed-active) !important; }
+.cm-selectionBackground, .cm-focused .cm-selectionBackground { background: var(--ed-selection) !important; }
+.cm-cursor { border-left-color: var(--fg) !important; }
+.cm-fat-cursor { background: var(--accent) !important; color: #fff !important; }
+.cm-vim-panel { font-family: var(--ed-font); }
+.cm-tooltip-autocomplete { font-family: var(--ed-font); }
+
+#toast {
+  position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+  background: rgba(30, 30, 30, 0.9); color: #fff; padding: 8px 16px; border-radius: 6px;
+}
+
+/* PDF用の隠しウィンドウ */
+body.print { background: #fff; color: #000; height: auto; }
+body.print #app { display: none; }

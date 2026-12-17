@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' mdasset: data: https: http:; font-src 'self' data:; connect-src 'self' ws:"
+    />
+    <title>mdedit</title>
+    <link rel="stylesheet" href="./src/app.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header id="toolbar">
+        <div class="group">
+          <button id="btn-view" title="プレビューを並べて表示 / 入力のみ（Ctrl/⌘+\）">並べて表示</button>
+          <label class="toggle" title="Vimモード"><input type="checkbox" id="chk-vim" /> Vim</label>
+        </div>
+        <div class="group">
+          <label>フォント
+            <input id="font-family" list="font-list" placeholder="既定" spellcheck="false" />
+            <datalist id="font-list"></datalist>
+          </label>
+          <label><input id="font-size" type="number" min="8" max="48" step="1" /> px</label>
+        </div>
+        <div class="group">
+          <label>スタイル <select id="style-select"></select></label>
+          <button id="btn-style-export" title="選択中のスタイルのCSSを書き出す">CSS書き出し</button>
+          <button id="btn-style-import" title="CSSを読み込んでスタイルに追加">CSS読み込み</button>
+        </div>
+        <div class="group right">
+          <button id="btn-pdf" class="primary" title="PDFをエクスポート（Ctrl/⌘+P）">PDF</button>
+        </div>
+      </header>
+      <main id="panes" class="split">
+        <section id="editor-pane"></section>
+        <div id="divider" title="ドラッグで幅を変更（ダブルクリックで半々）"></div>
+        <section id="preview-pane"></section>
+      </main>
+      <div id="toast" hidden></div>
+    </div>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
