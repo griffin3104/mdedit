@@ -13,7 +13,9 @@ fileAssociations:
 mac:
   target: [dmg]
   category: public.app-category.productivity
-  identity: null
+  identity: "-"
+  # ad-hoc署名では Hardened Runtime を使うと起動時のライブラリ検証で落ちるため無効にする
+  hardenedRuntime: false
 win:
   target: [nsis]
 nsis:
