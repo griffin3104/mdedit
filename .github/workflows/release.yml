@@ -1,4 +1,6 @@
-# v* のタグを push すると、mac と Windows のインストーラを作って GitHub Release に載せる
+# v* のタグを push すると、mac と Windows のインストーラを作って GitHub Release に載せる。
+# Release は最初のジョブで1つだけ作り、各OSのビルドはそこへアップロードするだけにする
+# （electron-builder に作らせると、同時アップロードで Release が重複するため）。
 name: release
 
 on:
@@ -9,7 +11,19 @@ permissions:
   contents: write
 
 jobs:
+  create-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Release を作成
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --title "${GITHUB_REF_NAME#v}" --generate-notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
   build:
+    needs: create-release
     strategy:
       matrix:
         include:
@@ -27,8 +41,14 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npx electron-vite build
-      - name: インストーラを作成して Release に載せる
-        run: npx electron-builder ${{ matrix.target }} --publish always
+      - name: インストーラを作成
+        run: npx electron-builder ${{ matrix.target }} --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Release にアップロード
+        shell: bash
+        run: |
+          shopt -s nullglob
+          gh release upload "$GITHUB_REF_NAME" release/*.dmg release/*.exe release/*.blockmap release/latest*.yml --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
