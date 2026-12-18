@@ -37,7 +37,9 @@ export class Preview {
     katex.textContent = katexCss
     this.styleEl = document.createElement('style')
     const base = document.createElement('style')
-    base.textContent = ':host{display:block} .markdown-body{min-height:100%;box-sizing:border-box}'
+    // プレビューにだけ付ける余白（PDFには付かない。PDFの余白は CSS の @page margin が決める）
+    base.textContent =
+      ':host{display:block;padding:40px 48px;box-sizing:border-box} .markdown-body{box-sizing:border-box}'
     this.body = document.createElement('div')
     this.body.className = 'markdown-body'
     this.root.append(base, katex, this.styleEl, this.body)
