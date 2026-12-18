@@ -37,6 +37,11 @@ const BASE_CSS = `
 }
 .doc { box-sizing: border-box; }
 .markdown-body { box-sizing: border-box; }
+/* 改ページの位置の目印（プレビューだけ。PDFには出ない） */
+.markdown-body .page-break,
+.markdown-body div[style*="break-before"]:empty {
+  height: 0; margin: 1.5em 0; border: 0; border-top: 2px dashed rgba(74, 123, 208, .45);
+}
 `
 
 export class Preview {
