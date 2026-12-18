@@ -21,6 +21,7 @@
   :root {
     --bg: #1e1f22;
     --bg-bar: #2b2d31;
+    --paper-desk: #3a3b40;
     --fg: #dcdcdc;
     --border: #3c3f45;
     --accent: #6b9bff;
@@ -66,7 +67,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); f
 #divider:hover, #divider.dragging { background: linear-gradient(to right, transparent 1.5px, var(--accent) 1.5px, var(--accent) 4.5px, transparent 4.5px); }
 body.resizing { cursor: col-resize; user-select: none; }
 body.resizing #preview-pane { pointer-events: none; }
-#preview-pane { flex: 1 1 0; min-width: 0; overflow: auto; background: #fff; }
+#preview-pane { flex: 1 1 0; min-width: 0; overflow: auto; background: var(--paper-desk, #d4d4d8); }
 #panes.editor #preview-pane, #panes.editor #divider { display: none; }
 #panes.editor #editor-pane { flex: 1 1 auto; }
 

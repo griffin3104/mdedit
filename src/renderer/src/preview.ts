@@ -2,6 +2,7 @@ import katexCss from 'katex/dist/katex.min.css?inline'
 import { renderMarkdown } from './markdown'
 import { mermaidThemeFromCss, type MermaidThemeConfig } from './mermaidTheme'
 import { assetUrl } from '../../shared/api'
+import { pageMargin } from './pageMargin'
 
 type Mermaid = typeof import('mermaid').default
 let mermaidLib: Promise<Mermaid> | null = null
@@ -11,17 +12,40 @@ let renderSeq = 0
 
 /**
  * プレビュースタイルのCSSは Shadow DOM の中にだけ効かせ、アプリの見た目と分ける。
- * html / body / :root 向けの指定は、プレビュー領域（:host）に読み替える。
+ * html / body / :root 向けの指定は、紙の内側（.doc）に読み替える。
  */
 export function scopeCss(css: string): string {
-  return css.replace(/(^|[{},\s])(html|body|:root)(?=[\s,{.:[#>~+])/g, '$1:host')
+  return css.replace(/(^|[{},\s])(html|body|:root)(?=[\s,{.:[#>~+])/g, '$1.doc')
 }
+
+/** A4の幅（CSSの mm は画面でも印刷でも同じ長さ。96dpiで約793.7px） */
+const A4_WIDTH_PX = (210 / 25.4) * 96
+/** 紙のまわりの余白(px) */
+const GUTTER = 24
+
+/**
+ * プレビューは PDF と同じ A4 の紙として描く。
+ * .page（幅210mm・@page の余白を padding に） > .doc（CSSの html/body） > .markdown-body
+ * プレビュー欄が狭いときは紙ごと縮小し、1行の文字数は変えない。
+ */
+const BASE_CSS = `
+:host { display: block; }
+.sheet { padding: ${GUTTER}px; }
+.page {
+  box-sizing: border-box; width: 210mm; min-height: 297mm; margin: 0 auto;
+  background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.25);
+}
+.doc { box-sizing: border-box; }
+.markdown-body { box-sizing: border-box; }
+`
 
 export class Preview {
   readonly host: HTMLElement
   private root: ShadowRoot
   private styleEl: HTMLStyleElement
   private body: HTMLElement
+  private page: HTMLElement
+  private doc: HTMLElement
   private css = ''
   private theme: MermaidThemeConfig = { theme: 'default', themeVariables: {} }
   private svgCache = new Map<string, string>()
@@ -37,18 +61,27 @@ export class Preview {
     katex.textContent = katexCss
     this.styleEl = document.createElement('style')
     const base = document.createElement('style')
-    // プレビューにだけ付ける余白（PDFには付かない。PDFの余白は CSS の @page margin が決める）
-    base.textContent =
-      ':host{display:block;padding:40px 48px;box-sizing:border-box} .markdown-body{box-sizing:border-box}'
+    base.textContent = BASE_CSS
+    const sheet = document.createElement('div')
+    sheet.className = 'sheet'
+    this.page = document.createElement('div')
+    this.page.className = 'page'
+    this.doc = document.createElement('div')
+    this.doc.className = 'doc'
     this.body = document.createElement('div')
     this.body.className = 'markdown-body'
-    this.root.append(base, katex, this.styleEl, this.body)
+    this.doc.append(this.body)
+    this.page.append(this.doc)
+    sheet.append(this.page)
+    this.root.append(base, katex, this.styleEl, sheet)
+    new ResizeObserver(() => this.fitPage()).observe(host)
     this.root.addEventListener('click', (e) => this.onClick(e as MouseEvent))
   }
 
   setStyle(css: string): void {
     this.css = css
     this.styleEl.textContent = scopeCss(css)
+    this.page.style.padding = pageMargin(css)
     const next = mermaidThemeFromCss(css)
     if (JSON.stringify(next) !== JSON.stringify(this.theme)) {
       this.theme = next
@@ -105,10 +138,21 @@ export class Preview {
     this.syncBackground()
   }
 
-  /** 本文の背景色をプレビュー領域全体に広げる */
+  /** 本文（なければ html/body）の背景色を紙全体に広げる */
   private syncBackground(): void {
-    const bg = getComputedStyle(this.body).backgroundColor
-    this.host.style.background = bg && bg !== 'rgba(0, 0, 0, 0)' ? bg : ''
+    const opaque = (el: HTMLElement) => {
+      const bg = getComputedStyle(el).backgroundColor
+      return bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent' ? bg : ''
+    }
+    this.page.style.background = opaque(this.body) || opaque(this.doc) || ''
+  }
+
+  /** プレビュー欄が紙より狭いときは紙ごと縮小する（折り返し位置は変わらない） */
+  private fitPage(): void {
+    const avail = this.host.clientWidth - GUTTER * 2
+    if (avail <= 0) return
+    const z = Math.min(1, avail / A4_WIDTH_PX)
+    this.page.style.zoom = z < 1 ? String(z) : ''
   }
 
   /** PDF用に描画済みのHTML */

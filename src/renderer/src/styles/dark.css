@@ -14,7 +14,7 @@
  *   .hljs-*               コードの色分け
  *
  * PDF: 用紙はA4固定です（@page の size は無視されます）。余白は @page の margin で指定します。
- * プレビューの上下左右には、アプリが余白を付けて表示します（PDFには付きません）。
+ * プレビューもA4の紙として描かれ、@page の margin が紙の余白になります（1行の文字数がPDFと一致します）。
  * .markdown-body に padding を付けると、プレビューにもPDFにも上乗せされます。
  */
 
@@ -35,13 +35,10 @@
   font-family: "Hiragino Sans", "Yu Gothic", "YuGothic", sans-serif;
   font-size: 11pt;
   line-height: 1.8;
-  max-width: 48em;
-  margin: 0 auto;
   word-wrap: break-word;
 }
 
 @media print {
-  .markdown-body { max-width: none; }
   html, body { background: #1e1f22; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .mermaid-error { display: none; }
 }
