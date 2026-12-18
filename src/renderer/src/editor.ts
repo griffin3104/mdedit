@@ -98,7 +98,10 @@ export class Editor {
   setFont(family: string, size: number): void {
     const theme = EditorView.theme({
       '&': { fontSize: `${size}px` },
-      '.cm-content, .cm-gutters': { fontFamily: family ? `${family}, var(--ed-font)` : 'var(--ed-font)' }
+      // 名前に空白や数字があっても効くように引用符で囲む
+      '.cm-content, .cm-gutters': {
+        fontFamily: family ? `"${family.replace(/["\\]/g, '')}", var(--ed-font)` : 'var(--ed-font)'
+      }
     })
     this.view.dispatch({ effects: this.fontConf.reconfigure(theme) })
   }

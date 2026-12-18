@@ -55,7 +55,6 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); f
 #toolbar button { cursor: pointer; }
 #toolbar button:hover { border-color: var(--accent); }
 #toolbar button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
-#font-family { width: 150px; }
 #font-size { width: 56px; }
 
 #panes { flex: 1; display: flex; min-height: 0; }
@@ -90,3 +89,42 @@ body.resizing #preview-pane { pointer-events: none; }
 /* PDF用の隠しウィンドウ */
 body.print { background: #fff; color: #000; height: auto; }
 body.print #app { display: none; }
+
+/* 環境設定ウィンドウ */
+body.settings { background: var(--bg-bar); }
+body.settings #app { display: block; overflow: auto; padding: 16px 20px; }
+#settings-form fieldset {
+  border: 1px solid var(--border); border-radius: 8px; background: var(--bg);
+  margin: 0 0 14px; padding: 10px 14px 12px;
+}
+#settings-form legend { font-weight: 600; padding: 0 4px; }
+#settings-form .row { display: grid; grid-template-columns: 90px 1fr; gap: 10px; align-items: center; margin: 8px 0; }
+#settings-form .row > label:first-child { text-align: right; }
+#settings-form input:not([type=checkbox]), #settings-form select, #settings-form button {
+  font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--border);
+  border-radius: 5px; padding: 4px 8px;
+}
+#settings-form select { width: 100%; }
+#settings-form .row.top { align-items: start; }
+#settings-form .row.top > label:first-child { padding-top: 5px; }
+.font-picker { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.font-tools { display: flex; gap: 10px; align-items: center; }
+.font-tools label { display: flex; gap: 4px; align-items: center; white-space: nowrap; }
+#font-filter { flex: 1; min-width: 0; }
+#font-list {
+  height: 230px; overflow-y: auto; border: 1px solid var(--border); border-radius: 5px; background: var(--bg);
+}
+#font-list:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.font-row { display: flex; flex-direction: column; gap: 1px; padding: 5px 8px; cursor: default; border-bottom: 1px solid var(--border); }
+.font-row:last-child { border-bottom: 0; }
+.font-row:hover { background: var(--ed-active); }
+.font-row.selected { background: var(--accent); color: #fff; }
+.font-name { font-size: 11px; opacity: .8; }
+.font-sample { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.font-empty { padding: 10px; }
+#settings-form #font-size { width: 70px; }
+#settings-form .buttons { display: flex; gap: 8px; }
+#settings-form button { cursor: pointer; }
+#settings-form button:hover { border-color: var(--accent); }
+#settings-form .hint { color: var(--ed-muted); margin: 4px 0 0; }
+#status { min-height: 1.4em; }

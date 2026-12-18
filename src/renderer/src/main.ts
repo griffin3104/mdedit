@@ -1,8 +1,8 @@
 import katexCss from 'katex/dist/katex.min.css?inline'
-import paperCss from './styles/paper.css?raw'
-import darkCss from './styles/dark.css?raw'
 import { Editor } from './editor'
 import { Preview } from './preview'
+import { fillStyleSelect, resolveStyle } from './styleList'
+import { startSettings } from './settingsWindow'
 import { DEFAULT_SETTINGS, type AppSettings, type LoadedDocument, type MenuCommand, type UserStyle } from '../../shared/api'
 
 const api = window.api
@@ -10,11 +10,12 @@ const api = window.api
 // 起動直後に届くドキュメントを取りこぼさないよう、先に受け口を用意する
 let docHandler: ((doc: LoadedDocument) => void) | null = null
 let queuedDoc: LoadedDocument | null = null
-if (location.hash !== '#print') {
+if (location.hash === '') {
   api.onLoadDocument((doc) => (docHandler ? docHandler(doc) : (queuedDoc = doc)))
 }
 
 if (location.hash === '#print') startPrintMode()
+else if (location.hash === '#settings') void startSettings()
 else void startEditor()
 
 // ---------- PDF用の隠しウィンドウ ----------
@@ -49,18 +50,10 @@ function startPrintMode(): void {
 
 // ---------- エディタ ----------
 
-const BUILTIN: Array<{ id: string; name: string; css: string }> = [
-  { id: 'builtin:paper', name: '紙', css: paperCss },
-  { id: 'builtin:dark', name: 'ダーク', css: darkCss }
-]
-
 async function startEditor(): Promise<void> {
   const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
   const panes = $('panes')
   const btnView = $<HTMLButtonElement>('btn-view')
-  const chkVim = $<HTMLInputElement>('chk-vim')
-  const fontFamily = $<HTMLInputElement>('font-family')
-  const fontSize = $<HTMLInputElement>('font-size')
   const styleSelect = $<HTMLSelectElement>('style-select')
   const toastEl = $('toast')
 
@@ -130,40 +123,15 @@ async function startEditor(): Promise<void> {
 
   // ---------- 設定の反映 ----------
 
-  function currentStyle(): { id: string; name: string; css: string } {
-    const id = settings.styleId
-    if (id.startsWith('user:')) {
-      const u = userStyles.find((s) => `user:${s.name}` === id)
-      if (u) return { id, name: u.name, css: u.css }
-    }
-    return BUILTIN.find((b) => b.id === id) ?? BUILTIN[0]
-  }
-
-  function fillStyleSelect(): void {
-    styleSelect.replaceChildren()
-    const g1 = document.createElement('optgroup')
-    g1.label = '組み込み'
-    for (const b of BUILTIN) g1.append(new Option(b.name, b.id))
-    styleSelect.append(g1)
-    if (userStyles.length) {
-      const g2 = document.createElement('optgroup')
-      g2.label = 'ユーザー'
-      for (const u of userStyles) g2.append(new Option(u.name, `user:${u.name}`))
-      styleSelect.append(g2)
-    }
-    styleSelect.value = currentStyle().id
-  }
+  const currentStyle = () => resolveStyle(settings.styleId, userStyles)
 
   function applySettings(): void {
     panes.className = settings.viewMode
     panes.style.setProperty('--split', `${clampRatio(settings.splitRatio) * 100}%`)
     btnView.textContent = settings.viewMode === 'split' ? '並べて表示' : '入力のみ'
-    chkVim.checked = settings.vim
     editor.setVim(settings.vim)
-    fontFamily.value = settings.fontFamily
-    fontSize.value = String(settings.fontSize)
     editor.setFont(settings.fontFamily, settings.fontSize)
-    fillStyleSelect()
+    fillStyleSelect(styleSelect, userStyles, settings.styleId)
     const style = currentStyle()
     if (style.css !== preview.styleCss) preview.setStyle(style.css)
     scheduleRender(0)
@@ -240,16 +208,8 @@ async function startEditor(): Promise<void> {
   }
 
   btnView.addEventListener('click', toggleView)
-  chkVim.addEventListener('change', () => update({ vim: chkVim.checked }))
-  fontFamily.addEventListener('change', () => update({ fontFamily: fontFamily.value.trim() }))
-  fontSize.addEventListener('change', () => {
-    const n = Math.round(Number(fontSize.value))
-    if (n >= 8 && n <= 48) update({ fontSize: n })
-  })
   styleSelect.addEventListener('change', () => update({ styleId: styleSelect.value }))
   $('btn-pdf').addEventListener('click', () => void exportPdf())
-  $('btn-style-export').addEventListener('click', () => void exportStyle())
-  $('btn-style-import').addEventListener('click', () => void importStyle())
 
   api.onMenu((cmd: MenuCommand) => {
     switch (cmd) {
@@ -286,21 +246,6 @@ async function startEditor(): Promise<void> {
     scheduleRender(0)
     editor.focus()
   }
-
-  // フォント候補（OSのフォント一覧が取れれば使う）
-  void (async () => {
-    const list = $('font-list')
-    let families = ['SF Mono', 'Menlo', 'Monaco', 'Consolas', 'Cascadia Code', 'BIZ UDGothic', 'Osaka-Mono', 'Source Han Code JP', 'HackGen', 'Ricty']
-    try {
-      if (window.queryLocalFonts) {
-        const fonts = await window.queryLocalFonts()
-        families = Array.from(new Set(fonts.map((f) => f.family))).sort()
-      }
-    } catch {
-      /* 権限がなければ既定の候補 */
-    }
-    list.replaceChildren(...families.map((f) => new Option(f, f)))
-  })()
 
   await reloadStyles()
   if (queuedDoc) docHandler(queuedDoc)

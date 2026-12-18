@@ -189,6 +189,35 @@ ipcMain.handle('doc:wikilink', async (e, name: string) => {
   return true
 })
 
+// ---------- 環境設定ウィンドウ ----------
+
+let settingsWin: BrowserWindow | null = null
+
+async function openSettings(): Promise<void> {
+  if (settingsWin) {
+    settingsWin.show()
+    settingsWin.focus()
+    return
+  }
+  const win = new BrowserWindow({
+    title: '環境設定',
+    width: 560,
+    height: 680,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    show: false,
+    webPreferences: webPreferences()
+  })
+  settingsWin = win
+  win.setMenuBarVisibility(false)
+  guardNavigation(win)
+  win.on('closed', () => (settingsWin = null))
+  win.once('ready-to-show', () => win.show())
+  await loadRenderer(win, 'settings')
+}
+
 // ---------- 画像 ----------
 
 function registerAssetProtocol(): void {
@@ -220,7 +249,7 @@ ipcMain.handle('settings:get', () => settings)
 ipcMain.on('settings:set', async (e, patch: Partial<AppSettings>) => {
   settings = { ...settings, ...patch }
   for (const w of BrowserWindow.getAllWindows()) {
-    if (w.webContents !== e.sender && docs.has(w.id)) w.webContents.send('settings:changed', settings)
+    if (w.webContents !== e.sender && (docs.has(w.id) || w === settingsWin)) w.webContents.send('settings:changed', settings)
   }
   buildMenu()
   await fs.writeFile(settingsFile(), JSON.stringify(settings, null, 2), 'utf8')
@@ -237,7 +266,9 @@ async function listUserStyles(): Promise<UserStyle[]> {
 }
 
 function broadcastStylesChanged(): void {
-  for (const w of BrowserWindow.getAllWindows()) if (docs.has(w.id)) w.webContents.send('style:changed')
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (docs.has(w.id) || w === settingsWin) w.webContents.send('style:changed')
+  }
 }
 
 ipcMain.handle('style:list', () => listUserStyles())
@@ -341,8 +372,32 @@ function send(cmd: MenuCommand): void {
 
 function buildMenu(): void {
   const mac = process.platform === 'darwin'
+  const prefs: MenuItemConstructorOptions = {
+    label: '環境設定…',
+    accelerator: 'CmdOrCtrl+,',
+    click: () => void openSettings()
+  }
   const template: MenuItemConstructorOptions[] = [
-    ...(mac ? [{ role: 'appMenu' as const }] : []),
+    ...(mac
+      ? [
+          {
+            label: app.name,
+            submenu: [
+              { role: 'about' as const },
+              { type: 'separator' as const },
+              prefs,
+              { type: 'separator' as const },
+              { role: 'services' as const },
+              { type: 'separator' as const },
+              { role: 'hide' as const },
+              { role: 'hideOthers' as const },
+              { role: 'unhide' as const },
+              { type: 'separator' as const },
+              { role: 'quit' as const }
+            ]
+          }
+        ]
+      : []),
     {
       label: 'ファイル',
       submenu: [
@@ -358,6 +413,7 @@ function buildMenu(): void {
         { label: 'スタイルをエクスポート…', click: () => send('export-style') },
         { label: 'スタイルをインポート…', click: () => send('import-style') },
         { type: 'separator' },
+        ...(mac ? [] : [prefs, { type: 'separator' as const }]),
         mac ? { role: 'close', label: 'ウィンドウを閉じる' } : { role: 'quit', label: '終了' }
       ]
     },
