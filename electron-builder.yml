@@ -16,6 +16,9 @@ mac:
   identity: "-"
   # ad-hoc署名では Hardened Runtime を使うと起動時のライブラリ検証で落ちるため無効にする
   hardenedRuntime: false
+dmg:
+  # 既定だとボリューム名に版が入り、版ごとに別のアプリとして「このアプリケーションで開く」に残ってしまう
+  title: ${productName}
 win:
   target: [nsis]
 nsis:
