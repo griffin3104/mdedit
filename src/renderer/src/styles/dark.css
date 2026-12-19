@@ -11,6 +11,9 @@
  *   .mermaid              Mermaid図
  *   .mermaid-error        Mermaidの書き方エラー（PDFでは非表示にしてもよい）
  *   .page-break           <!-- pagebreak -->
+ *   .cover                表紙（フロントマターに cover: true と title があるとき）。大きさはA4の1ページに固定
+ *     .cover-head > .cover-title / .cover-subtitle
+ *     .cover-foot > .cover-company / .cover-organization / .cover-author / .cover-date / .cover-version
  *   .hljs-*               コードの色分け
  *
  * PDF: 用紙はA4固定です（@page の size は無視されます）。余白は @page の margin で指定します。
@@ -106,6 +109,22 @@
 }
 
 .markdown-body .footnotes { font-size: .9em; color: #aaa; }
+
+/* 表紙 */
+.markdown-body .cover {
+  display: flex; flex-direction: column; justify-content: space-between;
+  padding: 80mm 25mm 35mm; text-align: center;
+  background: #1e1f22; color: #e6e6e6;
+  font-family: "Hiragino Sans", "Yu Gothic", "YuGothic", sans-serif;
+}
+.markdown-body .cover-title {
+  font-size: 26pt; font-weight: bold; line-height: 1.4;
+  padding-bottom: 6mm; border-bottom: 2px solid #888;
+}
+.markdown-body .cover-subtitle { font-size: 14pt; margin-top: 6mm; color: #b0b0b0; }
+.markdown-body .cover-foot { font-size: 12pt; line-height: 1.9; }
+.markdown-body .cover-company { font-size: 14pt; font-weight: bold; }
+.markdown-body .cover-date { margin-top: 8mm; }
 
 /* コードの色分け */
 .hljs-comment, .hljs-quote { color: #7f848e; font-style: italic; }

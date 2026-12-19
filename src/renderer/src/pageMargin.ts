@@ -3,9 +3,9 @@ export const DEFAULT_PAGE_MARGIN = '10mm'
 
 /**
  * CSSの @page（:first などの擬似クラス付きは除く）から余白を読み取り、
- * CSS の padding に使える「上 右 下 左」の文字列にする。
+ * [上, 右, 下, 左] の順で返す。
  */
-export function pageMargin(css: string): string {
+export function pageMargins(css: string): string[] {
   const sides = [DEFAULT_PAGE_MARGIN, DEFAULT_PAGE_MARGIN, DEFAULT_PAGE_MARGIN, DEFAULT_PAGE_MARGIN]
   const noComments = css.replace(/\/\*[\s\S]*?\*\//g, '')
   const blocks = noComments.matchAll(/@page\s*([^{]*)\{([^}]*)\}/g)
@@ -25,5 +25,8 @@ export function pageMargin(css: string): string {
       }
     }
   }
-  return sides.join(' ')
+  return sides
 }
+
+/** CSS の padding に使える「上 右 下 左」の文字列 */
+export const pageMargin = (css: string): string => pageMargins(css).join(' ')

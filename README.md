@@ -13,6 +13,7 @@ Mermaid対応のMarkdownプレビュー付きエディタ（Electron / macOS・W
 - プレビュースタイル（CSS）: 組み込みの「紙」「ダーク」。CSS書き出し → 編集 → CSS読み込み で独自スタイルに
 - PDFエクスポート（`Ctrl/⌘+P`）: プレビューと同じスタイルで、A4固定。余白は CSS の `@page { margin }`
 - 改ページ: `<!-- pagebreak -->` または `<div style="break-before: page"></div>`
+- 表紙: フロントマターに `cover: true` と `title` を書くと、A4の1ページを丸ごと使った表紙が付く。`subtitle` / `company` / `organization` / `author` / `date` / `version` は任意。デザインはCSSの `.cover` で変えられる
 
 ## 開発
 

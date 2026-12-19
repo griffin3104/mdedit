@@ -1,6 +1,7 @@
 import katexCss from 'katex/dist/katex.min.css?inline'
 import { Editor } from './editor'
 import { Preview } from './preview'
+import { COVER_PRINT_CSS } from './cover'
 import { fillStyleSelect, resolveStyle } from './styleList'
 import { startSettings } from './settingsWindow'
 import { DEFAULT_SETTINGS, type AppSettings, type LoadedDocument, type MenuCommand, type UserStyle } from '../../shared/api'
@@ -24,7 +25,7 @@ function startPrintMode(): void {
   document.body.classList.add('print')
   api.onPrintContent(async ({ html, css }) => {
     const k = document.createElement('style')
-    k.textContent = katexCss
+    k.textContent = katexCss + COVER_PRINT_CSS
     const s = document.createElement('style')
     s.textContent = css
     const body = document.createElement('div')

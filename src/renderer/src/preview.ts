@@ -2,7 +2,8 @@ import katexCss from 'katex/dist/katex.min.css?inline'
 import { renderMarkdown } from './markdown'
 import { mermaidThemeFromCss, type MermaidThemeConfig } from './mermaidTheme'
 import { assetUrl } from '../../shared/api'
-import { pageMargin } from './pageMargin'
+import { pageMargins } from './pageMargin'
+import { COVER_PREVIEW_CSS } from './cover'
 
 type Mermaid = typeof import('mermaid').default
 let mermaidLib: Promise<Mermaid> | null = null
@@ -66,7 +67,7 @@ export class Preview {
     katex.textContent = katexCss
     this.styleEl = document.createElement('style')
     const base = document.createElement('style')
-    base.textContent = BASE_CSS
+    base.textContent = BASE_CSS + COVER_PREVIEW_CSS
     const sheet = document.createElement('div')
     sheet.className = 'sheet'
     this.page = document.createElement('div')
@@ -86,7 +87,9 @@ export class Preview {
   setStyle(css: string): void {
     this.css = css
     this.styleEl.textContent = scopeCss(css)
-    this.page.style.padding = pageMargin(css)
+    const margins = pageMargins(css)
+    this.page.style.padding = margins.join(' ')
+    ;['top', 'right', 'bottom', 'left'].forEach((side, i) => this.page.style.setProperty(`--pm-${side}`, margins[i]))
     const next = mermaidThemeFromCss(css)
     if (JSON.stringify(next) !== JSON.stringify(this.theme)) {
       this.theme = next

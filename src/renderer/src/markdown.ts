@@ -7,6 +7,7 @@ import frontMatter from 'markdown-it-front-matter'
 import katex from '@vscode/markdown-it-katex'
 import hljs from 'highlight.js/lib/common'
 import DOMPurify from 'dompurify'
+import { coverHtml, parseFrontMatter } from './cover'
 
 export interface AssetResolver {
   /** 相対パスの画像 → 表示用URL */
@@ -112,7 +113,7 @@ function calloutRule(state: { tokens: Token[] }): void {
   }
 }
 
-export function createMarkdown(assets: AssetResolver) {
+export function createMarkdown(assets: AssetResolver, onFrontMatter: (src: string) => void = () => {}) {
   const md = new MarkdownIt({
     html: true,
     linkify: true,
@@ -130,7 +131,7 @@ export function createMarkdown(assets: AssetResolver) {
   })
     .use(footnote)
     .use(taskLists, { enabled: false })
-    .use(frontMatter, () => {})
+    .use(frontMatter, onFrontMatter)
     .use(katex)
 
   md.inline.ruler.before('emphasis', 'highlight', highlightRule)
@@ -234,7 +235,9 @@ export interface Rendered {
 /** Markdownを描画し、スクリプトやイベント属性を除いたHTMLを返す */
 export function renderMarkdown(src: string, assets: AssetResolver): Rendered {
   const env: { mermaid?: string[] } = {}
-  const raw = createMarkdown(assets).render(stripComments(src), env)
+  let cover = ''
+  const body = createMarkdown(assets, (fm) => (cover = coverHtml(parseFrontMatter(fm)))).render(stripComments(src), env)
+  const raw = cover + body
   const html = getPurifier().sanitize(raw, {
     ADD_ATTR: ['data-line', 'data-wikilink', 'data-mermaid-id', 'data-callout', 'open', 'target'],
     ADD_TAGS: ['details', 'summary'],
