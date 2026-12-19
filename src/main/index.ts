@@ -4,18 +4,30 @@ import { promises as fs, existsSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { DEFAULT_SETTINGS, type AppSettings, type MenuCommand, type UserStyle } from '../shared/api'
-import { stripPageSize, findEmbed, isImagePath, safeStyleName } from './util'
+import { fileKey, stripPageSize, findEmbed, isImagePath, safeStyleName } from './util'
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'mdasset', privileges: { standard: true, secure: true, supportFetchAPI: true } }
 ])
 
-interface DocState {
+interface TabState {
   path: string | null
   dirty: boolean
-  closing: boolean
 }
-const docs = new Map<number, DocState>()
+interface WindowState {
+  tabs: Map<number, TabState>
+  active: number
+  /** 確認が済んで、そのまま閉じてよい */
+  closing: boolean
+  /** 画面側の受け口ができるまで待つ */
+  loaded: Promise<void>
+  /** 閉じてよいかを画面側に問い合わせている間だけ入る */
+  closeCheck: { promise: Promise<boolean>; resolve: (ok: boolean) => void } | null
+}
+/** ドキュメントのウィンドウだけが入る（環境設定とPDF用は入らない） */
+const windows = new Map<number, WindowState>()
+let nextTabId = 1
+let lastDocWindow: BrowserWindow | null = null
 const pendingOpen: string[] = []
 
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json')
@@ -45,19 +57,34 @@ function webPreferences(): Electron.WebPreferences {
   }
 }
 
+const docName = (d?: TabState): string => (d?.path ? path.basename(d.path) : '無題')
+const hasDirty = (w?: WindowState): boolean => !!w && [...w.tabs.values()].some((t) => t.dirty)
+
 function updateTitle(win: BrowserWindow): void {
-  const d = docs.get(win.id)
-  if (!d) return
-  const name = d.path ? path.basename(d.path) : '無題'
-  win.setTitle(`${d.dirty && process.platform !== 'darwin' ? '● ' : ''}${name} — mdedit`)
-  if (d.path) win.setRepresentedFilename(d.path)
-  win.setDocumentEdited(d.dirty)
+  const w = windows.get(win.id)
+  const d = w?.tabs.get(w.active)
+  if (!w || !d) return
+  win.setTitle(`${d.dirty && process.platform !== 'darwin' ? '● ' : ''}${docName(d)} — mdedit`)
+  win.setRepresentedFilename(d.path ?? '')
+  win.setDocumentEdited(hasDirty(w))
 }
 
-async function createWindow(filePath: string | null): Promise<BrowserWindow> {
-  let content = ''
-  if (filePath) content = await fs.readFile(filePath, 'utf8')
+/** 前に出ているドキュメントのウィンドウ。アプリが背面にあるときは最後に使っていたもの */
+function currentWindow(): BrowserWindow | null {
   const focused = BrowserWindow.getFocusedWindow()
+  if (focused && windows.has(focused.id)) return focused
+  if (lastDocWindow && windows.has(lastDocWindow.id)) return lastDocWindow
+  return BrowserWindow.getAllWindows().find((w) => windows.has(w.id)) ?? null
+}
+
+function bringToFront(win: BrowserWindow): void {
+  if (win.isMinimized()) win.restore()
+  win.show()
+  win.focus()
+}
+
+async function createWindow(filePath: string | null, content = ''): Promise<void> {
+  const prev = currentWindow()
   const win = new BrowserWindow({
     width: 1280,
     height: 860,
@@ -66,39 +93,66 @@ async function createWindow(filePath: string | null): Promise<BrowserWindow> {
     show: false,
     webPreferences: webPreferences()
   })
-  if (focused) {
-    const [x, y] = focused.getPosition()
+  if (prev) {
+    const [x, y] = prev.getPosition()
     win.setPosition(x + 24, y + 24)
   }
-  docs.set(win.id, { path: filePath, dirty: false, closing: false })
+  const tabId = nextTabId++
+  const loaded = new Promise<void>((resolve) => win.webContents.once('did-finish-load', () => resolve()))
+  const id = win.id
+  windows.set(id, {
+    tabs: new Map([[tabId, { path: filePath, dirty: false }]]),
+    active: tabId,
+    closing: false,
+    loaded,
+    closeCheck: null
+  })
+  lastDocWindow = win
   updateTitle(win)
   guardNavigation(win)
 
+  win.on('focus', () => (lastDocWindow = win))
   win.on('close', (e) => {
-    const d = docs.get(win.id)
-    if (!d || d.closing || !d.dirty) return
+    const w = windows.get(id)
+    if (!w || w.closing || !hasDirty(w)) return
     e.preventDefault()
-    const choice = dialog.showMessageBoxSync(win, {
-      type: 'warning',
-      buttons: ['保存', '保存しない', 'キャンセル'],
-      defaultId: 0,
-      cancelId: 2,
-      message: `「${d.path ? path.basename(d.path) : '無題'}」の変更を保存しますか？`,
-      detail: '保存しないと変更は失われます。'
-    })
-    if (choice === 0) win.webContents.send('doc:save-and-close')
-    else if (choice === 1) {
-      d.closing = true
+    void confirmWindow(win).then((ok) => {
+      if (!ok || win.isDestroyed()) return
+      w.closing = true
       win.close()
-    }
+    })
   })
-  win.on('closed', () => docs.delete(win.id))
+  win.on('closed', () => {
+    windows.get(id)?.closeCheck?.resolve(true)
+    windows.delete(id)
+    if (lastDocWindow === win) lastDocWindow = null
+  })
   win.once('ready-to-show', () => win.show())
-  win.webContents.once('did-finish-load', () => win.webContents.send('doc:load', { path: filePath, content }))
   await loadRenderer(win)
+  win.webContents.send('doc:load', { tabId, path: filePath, content })
   if (filePath) app.addRecentDocument(filePath)
-  return win
 }
+
+/** 未保存のタブを順に確認する。1つでもキャンセルされたら false */
+function confirmWindow(win: BrowserWindow): Promise<boolean> {
+  const w = windows.get(win.id)
+  if (!w || !hasDirty(w)) return Promise.resolve(true)
+  if (w.closeCheck) return w.closeCheck.promise
+  let resolve!: (ok: boolean) => void
+  const promise = new Promise<boolean>((r) => (resolve = r))
+  w.closeCheck = { promise, resolve }
+  bringToFront(win)
+  win.webContents.send('window:close-request')
+  return promise
+}
+
+ipcMain.on('window:close-result', (e, ok: boolean) => {
+  const w = windows.get(senderWindow(e).id)
+  const check = w?.closeCheck
+  if (!w || !check) return
+  w.closeCheck = null
+  check.resolve(ok)
+})
 
 function guardNavigation(win: BrowserWindow): void {
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -110,25 +164,67 @@ function guardNavigation(win: BrowserWindow): void {
   })
 }
 
-/** 空で未変更のウィンドウがあればそこに、なければ新しいウィンドウで開く */
-async function openPath(filePath: string): Promise<void> {
-  for (const w of BrowserWindow.getAllWindows()) {
-    if (docs.get(w.id)?.path === filePath) {
-      w.focus()
-      return
+/** win に新しいタブを作る（win がなければウィンドウごと作る） */
+async function addTab(win: BrowserWindow | null, filePath: string | null, content = ''): Promise<void> {
+  const w = win && windows.get(win.id)
+  if (!win || !w) return createWindow(filePath, content)
+  await w.loaded
+  if (win.isDestroyed()) return createWindow(filePath, content)
+  const tabId = nextTabId++
+  w.tabs.set(tabId, { path: filePath, dirty: false })
+  w.active = tabId
+  win.webContents.send('doc:load', { tabId, path: filePath, content })
+  updateTitle(win)
+}
+
+/** ファイルを開いているタブを、全ウィンドウから探す */
+function findTab(filePath: string): { win: BrowserWindow; tabId: number } | null {
+  const key = fileKey(filePath)
+  for (const win of BrowserWindow.getAllWindows()) {
+    for (const [tabId, t] of windows.get(win.id)?.tabs ?? []) {
+      if (t.path && fileKey(t.path) === key) return { win, tabId }
     }
   }
-  const focused = BrowserWindow.getFocusedWindow()
-  const d = focused && docs.get(focused.id)
-  if (focused && d && !d.path && !d.dirty) {
-    const content = await fs.readFile(filePath, 'utf8')
-    d.path = filePath
-    updateTitle(focused)
-    focused.webContents.send('doc:load', { path: filePath, content })
-    app.addRecentDocument(filePath)
+  return null
+}
+
+/** 既に開いていればそのタブへ。前のタブが空で未変更の無題ならそこへ。それ以外は新しいタブで開く */
+async function openNow(filePath: string): Promise<void> {
+  const found = findTab(filePath)
+  if (found) {
+    await windows.get(found.win.id)?.loaded
+    found.win.webContents.send('tab:activate', found.tabId)
+    bringToFront(found.win)
     return
   }
-  await createWindow(filePath)
+  let content: string
+  try {
+    content = await fs.readFile(filePath, 'utf8')
+  } catch (err) {
+    dialog.showErrorBox('ファイルを開けませんでした', String(err))
+    return
+  }
+  const win = currentWindow()
+  const w = win && windows.get(win.id)
+  const d = w?.tabs.get(w.active)
+  if (win && w && d && !d.path && !d.dirty) {
+    const tabId = w.active
+    d.path = filePath
+    await w.loaded
+    win.webContents.send('doc:load', { tabId, path: filePath, content })
+    updateTitle(win)
+  } else {
+    await addTab(win, filePath, content)
+  }
+  if (win && !win.isDestroyed()) bringToFront(win)
+  app.addRecentDocument(filePath)
+}
+
+// 複数のファイルが同時に届いても、同じ空きタブを取り合わないように1つずつ開く
+let openQueue: Promise<void> = Promise.resolve()
+function openPath(filePath: string): Promise<void> {
+  openQueue = openQueue.then(() => openNow(filePath)).catch((err) => console.error(err))
+  return openQueue
 }
 
 async function openDialog(): Promise<void> {
@@ -143,9 +239,15 @@ function senderWindow(e: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent): B
   return BrowserWindow.fromWebContents(e.sender)!
 }
 
-ipcMain.handle('doc:save', async (e, content: string, saveAs: boolean) => {
+/** 送り主のウィンドウの、指定されたタブ */
+function senderTab(e: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent, tabId: number): TabState | undefined {
+  return windows.get(senderWindow(e).id)?.tabs.get(tabId)
+}
+
+ipcMain.handle('doc:save', async (e, tabId: number, content: string, saveAs: boolean) => {
   const win = senderWindow(e)
-  const d = docs.get(win.id)!
+  const d = senderTab(e, tabId)
+  if (!d) return null
   let target = d.path
   if (!target || saveAs) {
     const r = await dialog.showSaveDialog(win, {
@@ -154,8 +256,23 @@ ipcMain.handle('doc:save', async (e, content: string, saveAs: boolean) => {
     })
     if (r.canceled || !r.filePath) return null
     target = r.filePath
+    const other = findTab(target)
+    if (other && other.tabId !== tabId) {
+      await dialog.showMessageBox(win, {
+        type: 'warning',
+        buttons: ['OK'],
+        message: `「${path.basename(target)}」は別のタブで開いています。`,
+        detail: '片方の変更が消えるのを防ぐため、保存しませんでした。別の名前で保存するか、開いているタブを閉じてからやり直してください。'
+      })
+      return null
+    }
   }
-  await fs.writeFile(target, content, 'utf8')
+  try {
+    await fs.writeFile(target, content, 'utf8')
+  } catch (err) {
+    dialog.showErrorBox('保存できませんでした', String(err))
+    return null
+  }
   d.path = target
   d.dirty = false
   updateTitle(win)
@@ -163,30 +280,56 @@ ipcMain.handle('doc:save', async (e, content: string, saveAs: boolean) => {
   return target
 })
 
-ipcMain.on('doc:dirty', (e, dirty: boolean) => {
-  const win = senderWindow(e)
-  const d = docs.get(win.id)
+ipcMain.on('doc:dirty', (e, tabId: number, dirty: boolean) => {
+  const d = senderTab(e, tabId)
   if (d && d.dirty !== dirty) {
     d.dirty = dirty
-    updateTitle(win)
+    updateTitle(senderWindow(e))
   }
 })
 
-ipcMain.on('doc:close-confirmed', (e) => {
-  const win = senderWindow(e)
-  const d = docs.get(win.id)
-  if (d) d.closing = true
-  win.close()
-})
-
-ipcMain.handle('doc:wikilink', async (e, name: string) => {
-  const d = docs.get(senderWindow(e).id)
+ipcMain.handle('doc:wikilink', async (e, tabId: number, name: string) => {
+  const d = senderTab(e, tabId)
   if (!d?.path) return false
   const base = path.basename(name.split('#')[0])
   const file = path.join(path.dirname(d.path), base.endsWith('.md') ? base : `${base}.md`)
   if (!existsSync(file)) return false
   await openPath(file)
   return true
+})
+
+// ---------- タブ ----------
+
+ipcMain.on('tab:new', (e) => void addTab(senderWindow(e), null))
+
+ipcMain.on('tab:activated', (e, tabId: number) => {
+  const win = senderWindow(e)
+  const w = windows.get(win.id)
+  if (!w?.tabs.has(tabId)) return
+  w.active = tabId
+  updateTitle(win)
+})
+
+ipcMain.on('tab:closed', (e, tabId: number) => {
+  const win = senderWindow(e)
+  const w = windows.get(win.id)
+  if (!w) return
+  w.tabs.delete(tabId)
+  if (w.tabs.size) return updateTitle(win)
+  w.closing = true
+  win.close()
+})
+
+ipcMain.handle('tab:confirm-close', async (e, tabId: number) => {
+  const c = await dialog.showMessageBox(senderWindow(e), {
+    type: 'warning',
+    buttons: ['保存', '保存しない', 'キャンセル'],
+    defaultId: 0,
+    cancelId: 2,
+    message: `「${docName(senderTab(e, tabId))}」の変更を保存しますか？`,
+    detail: '保存しないと変更は失われます。'
+  })
+  return (['save', 'skip', 'cancel'] as const)[c.response]
 })
 
 // ---------- 環境設定ウィンドウ ----------
@@ -249,7 +392,7 @@ ipcMain.handle('settings:get', () => settings)
 ipcMain.on('settings:set', async (e, patch: Partial<AppSettings>) => {
   settings = { ...settings, ...patch }
   for (const w of BrowserWindow.getAllWindows()) {
-    if (w.webContents !== e.sender && (docs.has(w.id) || w === settingsWin)) w.webContents.send('settings:changed', settings)
+    if (w.webContents !== e.sender && (windows.has(w.id) || w === settingsWin)) w.webContents.send('settings:changed', settings)
   }
   buildMenu()
   await fs.writeFile(settingsFile(), JSON.stringify(settings, null, 2), 'utf8')
@@ -267,7 +410,7 @@ async function listUserStyles(): Promise<UserStyle[]> {
 
 function broadcastStylesChanged(): void {
   for (const w of BrowserWindow.getAllWindows()) {
-    if (docs.has(w.id) || w === settingsWin) w.webContents.send('style:changed')
+    if (windows.has(w.id) || w === settingsWin) w.webContents.send('style:changed')
   }
 }
 
@@ -313,23 +456,22 @@ ipcMain.handle('style:export', async (e, name: string, css: string) => {
 
 // ---------- PDF ----------
 
-ipcMain.handle('pdf:confirm-unsaved', async (e) => {
-  const win = senderWindow(e)
-  const d = docs.get(win.id)
-  const c = await dialog.showMessageBox(win, {
+ipcMain.handle('pdf:confirm-unsaved', async (e, tabId: number) => {
+  const c = await dialog.showMessageBox(senderWindow(e), {
     type: 'warning',
     buttons: ['保存して書き出す', '保存せずに書き出す', 'キャンセル'],
     defaultId: 0,
     cancelId: 2,
-    message: `「${d?.path ? path.basename(d.path) : '無題'}」に保存していない変更があります。`,
+    message: `「${docName(senderTab(e, tabId))}」に保存していない変更があります。`,
     detail: '保存せずに書き出すと、PDFには今の内容が入りますが、元のファイルは変わりません。'
   })
   return (['save', 'skip', 'cancel'] as const)[c.response]
 })
 
-ipcMain.handle('pdf:export', async (e, html: string, css: string, mermaidErrors: number) => {
+ipcMain.handle('pdf:export', async (e, tabId: number, html: string, css: string, mermaidErrors: number) => {
   const win = senderWindow(e)
-  const d = docs.get(win.id)!
+  const d = senderTab(e, tabId)
+  if (!d) return null
   if (mermaidErrors > 0) {
     const c = await dialog.showMessageBox(win, {
       type: 'warning',
@@ -384,6 +526,13 @@ function send(cmd: MenuCommand): void {
   BrowserWindow.getFocusedWindow()?.webContents.send('menu', cmd)
 }
 
+/** 環境設定が前にあるときは、タブではなくそのウィンドウを閉じる */
+function closeTabOrWindow(): void {
+  const win = BrowserWindow.getFocusedWindow()
+  if (win && windows.has(win.id)) send('close-tab')
+  else win?.close()
+}
+
 function buildMenu(): void {
   const mac = process.platform === 'darwin'
   const prefs: MenuItemConstructorOptions = {
@@ -415,7 +564,8 @@ function buildMenu(): void {
     {
       label: 'ファイル',
       submenu: [
-        { label: '新規ウィンドウ', accelerator: 'CmdOrCtrl+N', click: () => void createWindow(null) },
+        { label: '新規タブ', accelerator: 'CmdOrCtrl+N', click: () => void addTab(currentWindow(), null) },
+        { label: '新規ウィンドウ', accelerator: 'CmdOrCtrl+Shift+N', click: () => void createWindow(null) },
         { label: '開く…', accelerator: 'CmdOrCtrl+O', click: () => void openDialog() },
         ...(mac ? [{ role: 'recentDocuments' as const, submenu: [{ role: 'clearRecentDocuments' as const }] }] : []),
         { type: 'separator' },
@@ -428,7 +578,9 @@ function buildMenu(): void {
         { label: 'スタイルをインポート…', click: () => send('import-style') },
         { type: 'separator' },
         ...(mac ? [] : [prefs, { type: 'separator' as const }]),
-        mac ? { role: 'close', label: 'ウィンドウを閉じる' } : { role: 'quit', label: '終了' }
+        { label: 'タブを閉じる', accelerator: 'CmdOrCtrl+W', click: closeTabOrWindow },
+        { role: 'close', label: 'ウィンドウを閉じる', accelerator: 'CmdOrCtrl+Shift+W' },
+        ...(mac ? [] : [{ type: 'separator' as const }, { role: 'quit' as const, label: '終了' }])
       ]
     },
     { role: 'editMenu', label: '編集' },
@@ -452,10 +604,43 @@ function buildMenu(): void {
         ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' as const }])
       ]
     },
-    { role: 'windowMenu', label: 'ウィンドウ' }
+    {
+      role: 'window',
+      label: 'ウィンドウ',
+      submenu: [
+        { role: 'minimize' },
+        { role: 'zoom' },
+        { type: 'separator' },
+        { label: '次のタブ', accelerator: 'Ctrl+Tab', click: () => send('next-tab') },
+        { label: '前のタブ', accelerator: 'Ctrl+Shift+Tab', click: () => send('prev-tab') },
+        ...(mac ? [{ type: 'separator' as const }, { role: 'front' as const }] : [])
+      ]
+    }
   ]
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
 }
+
+// ---------- 終了 ----------
+
+let quitApproved = false
+let quitChecking = false
+
+app.on('before-quit', (e) => {
+  const dirty = BrowserWindow.getAllWindows().filter((w) => hasDirty(windows.get(w.id)))
+  if (quitApproved || !dirty.length) return
+  // 未保存があるうちはどのウィンドウも閉じず、先に全部確認する
+  e.preventDefault()
+  if (quitChecking) return
+  quitChecking = true
+  void (async () => {
+    for (const win of dirty) {
+      if (!win.isDestroyed() && !(await confirmWindow(win))) return
+    }
+    for (const w of windows.values()) w.closing = true
+    quitApproved = true
+    app.quit()
+  })().finally(() => (quitChecking = false))
+})
 
 // ---------- 起動 ----------
 
@@ -468,8 +653,10 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on('second-instance', (_e, argv) => {
     const files = mdArgs(argv)
+    const win = currentWindow()
     if (files.length) files.forEach((f) => void openPath(f))
-    else BrowserWindow.getAllWindows()[0]?.focus()
+    else if (win) bringToFront(win)
+    else void createWindow(null)
   })
 
   app.on('open-file', (e, p) => {
@@ -483,10 +670,10 @@ if (!app.requestSingleInstanceLock()) {
     registerAssetProtocol()
     buildMenu()
     const files = [...pendingOpen, ...(process.platform === 'win32' || !app.isPackaged ? mdArgs(process.argv) : [])]
-    if (files.length) for (const f of files) await createWindow(f)
-    else await createWindow(null)
+    for (const f of files) await openPath(f)
+    if (!windows.size) await createWindow(null)
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) void createWindow(null)
+      if (!windows.size) void createWindow(null)
     })
   })
 

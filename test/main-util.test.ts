@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { mkdtempSync, mkdirSync, writeFileSync, readdirSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readdirSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { findEmbed, stripPageSize, safeStyleName } from '../src/main/util'
+import { fileKey, findEmbed, stripPageSize, safeStyleName } from '../src/main/util'
 
 const rd = (p: string) => readdirSync(p, { withFileTypes: true })
 
@@ -29,3 +29,15 @@ describe('埋め込み画像の検索', () => {
 })
 
 it('スタイル名の無害化', () => expect(safeStyleName('a/b:c')).toBe('a_b_c'))
+
+// Windowsではリンクを作るのに権限が要る
+describe.skipIf(process.platform === 'win32')('fileKey', () => {
+  it('別の書き方やリンクでも同じファイルなら一致する', () => {
+    const d = mkdtempSync(path.join(tmpdir(), 'mdedit-'))
+    writeFileSync(path.join(d, 'a.md'), '')
+    symlinkSync(path.join(d, 'a.md'), path.join(d, 'link.md'))
+    expect(fileKey(`${d}/./a.md`)).toBe(fileKey(path.join(d, 'a.md')))
+    expect(fileKey(path.join(d, 'link.md'))).toBe(fileKey(path.join(d, 'a.md')))
+    expect(fileKey(path.join(d, 'none.md'))).not.toBe(fileKey(path.join(d, 'a.md')))
+  })
+})

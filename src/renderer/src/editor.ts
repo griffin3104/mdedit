@@ -1,5 +1,5 @@
 import { EditorView, keymap, lineNumbers, highlightActiveLine, drawSelection, highlightActiveLineGutter } from '@codemirror/view'
-import { EditorState, Compartment } from '@codemirror/state'
+import { EditorState, Compartment, type Extension, type StateEffect } from '@codemirror/state'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { languages } from '@codemirror/language-data'
@@ -32,12 +32,28 @@ export interface EditorOptions {
   onChange: (doc: string) => void
   onScroll: () => void
   onSave: () => void
+  /** :q（force は :q!） */
+  onClose: (force: boolean) => void
+  /** :wq */
+  onSaveAndClose: () => void
+  /** :tabnew */
+  onNewTab: () => void
+  /** gt / gT */
+  onStepTab: (step: 1 | -1) => void
+}
+
+/** 裏に回ったタブの状態。Undoの履歴とカーソルは state が持つ */
+export interface EditorSnapshot {
+  state: EditorState
+  scroll: StateEffect<unknown> | null
 }
 
 export class Editor {
   readonly view: EditorView
   private vimConf = new Compartment()
   private fontConf = new Compartment()
+  private vimExt: Extension = []
+  private fontExt: Extension = []
 
   constructor(private opts: EditorOptions) {
     this.view = new EditorView({
@@ -47,17 +63,25 @@ export class Editor {
     this.view.scrollDOM.addEventListener('scroll', () => opts.onScroll())
     // :w で保存
     Vim.defineEx('write', 'w', () => opts.onSave())
-    Vim.defineEx('wq', 'wq', () => {
-      opts.onSave()
-      window.close()
+    // Vim側の後始末が終わってからタブを動かす
+    const later = (fn: () => void) => void setTimeout(fn, 0)
+    Vim.defineEx('wq', 'wq', () => later(() => opts.onSaveAndClose()))
+    Vim.defineEx('quit', 'q', (_cm: unknown, params: { argString?: string }) => {
+      const force = params.argString?.trim() === '!'
+      later(() => opts.onClose(force))
     })
+    Vim.defineEx('tabnew', 'tabnew', () => later(() => opts.onNewTab()))
+    Vim.defineAction('nextTab', () => later(() => opts.onStepTab(1)))
+    Vim.defineAction('prevTab', () => later(() => opts.onStepTab(-1)))
+    Vim.mapCommand('gt', 'action', 'nextTab', {}, { context: 'normal' })
+    Vim.mapCommand('gT', 'action', 'prevTab', {}, { context: 'normal' })
   }
 
   private createState(doc: string): EditorState {
     return EditorState.create({
       doc,
       extensions: [
-        this.vimConf.of([]),
+        this.vimConf.of(this.vimExt),
         lineNumbers(),
         highlightActiveLineGutter(),
         highlightActiveLine(),
@@ -72,7 +96,7 @@ export class Editor {
         syntaxHighlighting(highlight),
         autocompletion({ override: [mermaidCompletion], activateOnTyping: true }),
         keymap.of([indentWithTab, ...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, ...searchKeymap, ...completionKeymap]),
-        this.fontConf.of([]),
+        this.fontConf.of(this.fontExt),
         EditorView.updateListener.of((u) => {
           if (u.docChanged) this.opts.onChange(u.state.doc.toString())
         })
@@ -80,11 +104,22 @@ export class Editor {
     })
   }
 
-  setDoc(doc: string): void {
-    const vimOn = this.vimConf.get(this.view.state)
-    const fontOn = this.fontConf.get(this.view.state)
-    this.view.setState(this.createState(doc))
-    this.view.dispatch({ effects: [this.vimConf.reconfigure(vimOn ?? []), this.fontConf.reconfigure(fontOn ?? [])] })
+  /** 新しいドキュメント用のまっさらな状態（履歴なし） */
+  newSnapshot(doc: string): EditorSnapshot {
+    return { state: this.createState(doc), scroll: null }
+  }
+
+  /** 今の状態を控える */
+  snapshot(): EditorSnapshot {
+    return { state: this.view.state, scroll: this.view.scrollSnapshot() }
+  }
+
+  /** 控えておいた状態に切り替える。裏にいる間に変わったVimやフォントの設定も反映する */
+  restore(s: EditorSnapshot): void {
+    this.view.setState(s.state)
+    this.view.dispatch({ effects: [this.vimConf.reconfigure(this.vimExt), this.fontConf.reconfigure(this.fontExt)] })
+    if (s.scroll) this.view.dispatch({ effects: s.scroll })
+    else this.view.scrollDOM.scrollTop = 0
   }
 
   getDoc(): string {
@@ -92,18 +127,19 @@ export class Editor {
   }
 
   setVim(on: boolean): void {
-    this.view.dispatch({ effects: this.vimConf.reconfigure(on ? vim() : []) })
+    this.vimExt = on ? vim() : []
+    this.view.dispatch({ effects: this.vimConf.reconfigure(this.vimExt) })
   }
 
   setFont(family: string, size: number): void {
-    const theme = EditorView.theme({
+    this.fontExt = EditorView.theme({
       '&': { fontSize: `${size}px` },
       // 名前に空白や数字があっても効くように引用符で囲む
       '.cm-content, .cm-gutters': {
         fontFamily: family ? `"${family.replace(/["\\]/g, '')}", var(--ed-font)` : 'var(--ed-font)'
       }
     })
-    this.view.dispatch({ effects: this.fontConf.reconfigure(theme) })
+    this.view.dispatch({ effects: this.fontConf.reconfigure(this.fontExt) })
   }
 
   /** 画面上端に見えている行（0始まり、小数あり） */

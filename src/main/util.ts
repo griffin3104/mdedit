@@ -1,5 +1,5 @@
 import path from 'node:path'
-import type { Dirent } from 'node:fs'
+import { realpathSync, type Dirent } from 'node:fs'
 
 const IMAGE_EXT = /\.(png|jpe?g|gif|svg|webp|bmp|avif)$/i
 export const isImagePath = (p: string): boolean => IMAGE_EXT.test(p)
@@ -7,6 +7,17 @@ export const isImagePath = (p: string): boolean => IMAGE_EXT.test(p)
 /** 用紙はA4固定なので、@page の size 指定だけを取り除く（余白は残す） */
 export function stripPageSize(css: string): string {
   return css.replace(/@page\b[^{]*\{[^}]*\}/g, (block) => block.replace(/(^|[;{\s])size\s*:[^;}]*;?/g, '$1'))
+}
+
+/** 同じファイルかどうかを比べるための値（大文字小文字の違いやシンボリックリンクを吸収する） */
+export function fileKey(p: string): string {
+  let real = path.resolve(p)
+  try {
+    real = realpathSync.native(real)
+  } catch {
+    /* まだ存在しないファイル */
+  }
+  return real.normalize('NFC')
 }
 
 /** ファイル名に使えない文字を除いたスタイル名 */

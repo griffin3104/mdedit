@@ -1,5 +1,6 @@
 import katexCss from 'katex/dist/katex.min.css?inline'
-import { Editor } from './editor'
+import { Editor, type EditorSnapshot } from './editor'
+import { TabBar, moveItem } from './tabs'
 import { Preview } from './preview'
 import { COVER_PRINT_CSS } from './cover'
 import { fillStyleSelect, resolveStyle } from './styleList'
@@ -10,9 +11,9 @@ const api = window.api
 
 // 起動直後に届くドキュメントを取りこぼさないよう、先に受け口を用意する
 let docHandler: ((doc: LoadedDocument) => void) | null = null
-let queuedDoc: LoadedDocument | null = null
+const queuedDocs: LoadedDocument[] = []
 if (location.hash === '') {
-  api.onLoadDocument((doc) => (docHandler ? docHandler(doc) : (queuedDoc = doc)))
+  api.onLoadDocument((doc) => (docHandler ? docHandler(doc) : void queuedDocs.push(doc)))
 }
 
 if (location.hash === '#print') startPrintMode()
@@ -51,6 +52,15 @@ function startPrintMode(): void {
 
 // ---------- エディタ ----------
 
+interface Tab {
+  id: number
+  path: string | null
+  savedContent: string
+  dirty: boolean
+  /** 裏にいる間の状態。前に出ているタブの最新の内容はエディタが持つ */
+  snapshot: EditorSnapshot
+}
+
 async function startEditor(): Promise<void> {
   const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
   const panes = $('panes')
@@ -60,8 +70,12 @@ async function startEditor(): Promise<void> {
 
   let settings: AppSettings = { ...DEFAULT_SETTINGS, ...(await api.getSettings()) }
   let userStyles: UserStyle[] = []
-  let docPath: string | null = null
-  let savedContent = ''
+  let tabs: Tab[] = []
+  let active: Tab | null = null
+  /** 閉じる確認の最中。重ねて閉じようとしても無視する */
+  let closing = false
+  /** タブを切り替えて、プレビューが描き終わるまで。プレビュー側のスクロールを無視する */
+  let switching = false
   let renderTimer: number | undefined
   let scrollSource: 'editor' | 'preview' | null = null
   let scrollTimer: number | undefined
@@ -73,46 +87,181 @@ async function startEditor(): Promise<void> {
     ;(toast as any).t = setTimeout(() => (toastEl.hidden = true), 2500)
   }
 
-  const save = async (saveAs = false): Promise<boolean> => {
-    const content = editor.getDoc()
-    const p = await api.saveDocument(content, saveAs)
+  const contentOf = (tab: Tab) => (tab === active ? editor.getDoc() : tab.snapshot.state.doc.toString())
+
+  const refreshDirty = (tab: Tab, force = false): void => {
+    const dirty = contentOf(tab) !== tab.savedContent
+    if (dirty === tab.dirty && !force) return
+    tab.dirty = dirty
+    api.setDirty(tab.id, dirty)
+    drawTabs()
+  }
+
+  const save = async (tab = active, saveAs = false): Promise<boolean> => {
+    if (!tab) return false
+    const content = contentOf(tab)
+    const p = await api.saveDocument(tab.id, content, saveAs)
     if (!p) return false
-    docPath = p
-    savedContent = content
-    api.setDirty(false)
+    const moved = p !== tab.path
+    tab.path = p
+    tab.savedContent = content
+    refreshDirty(tab, true)
+    // 保存先が決まると画像の読み込み元も決まるので、描き直す
+    if (moved && tab === active) scheduleRender(0)
     toast('保存しました')
     return true
   }
 
   const editor = new Editor({
     parent: $('editor-pane'),
-    onChange: (doc) => {
-      api.setDirty(doc !== savedContent)
+    onChange: () => {
+      if (active) refreshDirty(active)
       scheduleRender()
     },
     onScroll: () => syncScroll('editor'),
-    onSave: () => void save()
+    onSave: () => void save(),
+    onClose: (force) => void closeTab(active, force),
+    onSaveAndClose: async () => {
+      const tab = active
+      if (tab && (await save(tab))) await closeTab(tab)
+    },
+    onNewTab: () => api.newTab(),
+    onStepTab: (step) => stepTab(step)
   })
 
   const preview = new Preview($('preview-pane'), {
     onWikilink: async (name) => {
-      if (!docPath) return toast('ウィキリンクを開くには、先にファイルを保存してください')
-      if (!(await api.openWikilink(name))) toast(`「${name}.md」が同じフォルダに見つかりません`)
+      if (!active?.path) return toast('ウィキリンクを開くには、先にファイルを保存してください')
+      if (!(await api.openWikilink(active.id, name))) toast(`「${name}.md」が同じフォルダに見つかりません`)
     }
   })
   preview.host.addEventListener('scroll', () => syncScroll('preview'))
 
+  // ---------- タブ ----------
+
+  const tabBar = new TabBar($('tabbar'), {
+    onSelect: (id) => activateId(id),
+    onClose: (id) => void closeTab(tabs.find((t) => t.id === id) ?? null),
+    onNew: () => api.newTab(),
+    onMove: (from, to) => {
+      tabs = moveItem(tabs, from, to)
+      drawTabs()
+    }
+  })
+
+  function drawTabs(): void {
+    tabBar.render(tabs, active?.id ?? -1)
+  }
+
+  function activate(tab: Tab): void {
+    if (tab !== active) {
+      if (active) active.snapshot = editor.snapshot()
+      show(tab)
+    }
+    editor.focus()
+  }
+
+  function activateId(id: number): void {
+    const tab = tabs.find((t) => t.id === id)
+    if (tab) activate(tab)
+  }
+
+  /** tab の控えをエディタに出す（今の内容は控えない） */
+  function show(tab: Tab): void {
+    active = tab
+    switching = true
+    editor.restore(tab.snapshot)
+    api.tabActivated(tab.id)
+    drawTabs()
+    scheduleRender(0)
+  }
+
+  function stepTab(step: 1 | -1): void {
+    if (!active || tabs.length < 2) return
+    activate(tabs[(tabs.indexOf(active) + step + tabs.length) % tabs.length])
+  }
+
+  /** 未保存なら確認する。閉じてよければ true */
+  async function confirmTab(tab: Tab): Promise<boolean> {
+    if (!tab.dirty) return true
+    activate(tab)
+    const choice = await api.confirmCloseTab(tab.id)
+    if (choice === 'cancel') return false
+    return choice === 'skip' || (await save(tab))
+  }
+
+  async function closeTab(tab: Tab | null, force = false): Promise<void> {
+    if (!tab || closing || !tabs.includes(tab)) return
+    closing = true
+    try {
+      if (!force && !(await confirmTab(tab))) return
+      const i = tabs.indexOf(tab)
+      tabs = tabs.filter((t) => t !== tab)
+      if (tab === active && tabs.length) {
+        show(tabs[Math.min(i, tabs.length - 1)])
+        editor.focus()
+      }
+      drawTabs()
+      api.tabClosed(tab.id)
+    } finally {
+      closing = false
+    }
+  }
+
+  // ウィンドウを閉じる前に、未保存のタブを順に確認する
+  api.onCloseRequest(async () => {
+    if (closing) return api.closeResult(false)
+    closing = true
+    let ok = true
+    try {
+      for (const tab of [...tabs]) {
+        if (!(await confirmTab(tab))) {
+          ok = false
+          break
+        }
+      }
+    } finally {
+      closing = false
+      api.closeResult(ok)
+    }
+  })
+  api.onActivateTab(activateId)
+
+  // Ctrl/⌘+1〜8 でその番号のタブ、9 で最後のタブ
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      const mod = api.platform === 'darwin' ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey
+      if (!mod || e.altKey || e.shiftKey || !/^[1-9]$/.test(e.key)) return
+      e.preventDefault()
+      e.stopPropagation()
+      const tab = e.key === '9' ? tabs[tabs.length - 1] : tabs[Number(e.key) - 1]
+      if (tab) activate(tab)
+    },
+    true
+  )
+
   function scheduleRender(delay = 150): void {
-    if (settings.viewMode !== 'split') return
     clearTimeout(renderTimer)
+    if (settings.viewMode !== 'split') {
+      switching = false
+      return
+    }
     renderTimer = window.setTimeout(async () => {
-      await preview.render(editor.getDoc(), docPath)
-      syncScroll('editor', true)
+      const tab = active
+      try {
+        await preview.render(editor.getDoc(), tab?.path ?? null)
+        // 描いている間に別のタブへ移っていたら、そちらの描画に任せる
+        if (tab === active) syncScroll('editor', true)
+      } finally {
+        if (tab === active) switching = false
+      }
     }, delay)
   }
 
   function syncScroll(from: 'editor' | 'preview', force = false): void {
     if (settings.viewMode !== 'split') return
+    if (switching && !force) return
     if (!force && scrollSource && scrollSource !== from) return
     scrollSource = from
     clearTimeout(scrollTimer)
@@ -189,15 +338,21 @@ async function startEditor(): Promise<void> {
   const toggleVim = () => update({ vim: !settings.vim })
 
   async function exportPdf(): Promise<void> {
-    if (editor.getDoc() !== savedContent) {
-      const choice = await api.confirmUnsavedPdf()
+    const tab = active
+    if (!tab) return
+    if (tab.dirty) {
+      const choice = await api.confirmUnsavedPdf(tab.id)
       if (choice === 'cancel') return
       // 保存先の選択をやめたときは、PDFの書き出しもやめる
-      if (choice === 'save' && !(await save())) return
+      if (choice === 'save' && !(await save(tab))) return
     }
     // 入力のみ表示でも、プレビューと同じ描画でPDFにする
-    await preview.render(editor.getDoc(), docPath)
-    const p = await api.exportPdf(preview.snapshotHtml(), currentStyle().css, preview.mermaidErrors)
+    activate(tab)
+    clearTimeout(renderTimer)
+    await preview.render(editor.getDoc(), tab.path)
+    switching = false
+    if (tab !== active) return toast('タブが切り替わったため、PDFの書き出しをやめました')
+    const p = await api.exportPdf(tab.id, preview.snapshotHtml(), currentStyle().css, preview.mermaidErrors)
     if (p) toast(`PDFを書き出しました: ${p}`)
   }
 
@@ -223,7 +378,7 @@ async function startEditor(): Promise<void> {
       case 'save':
         return void save()
       case 'save-as':
-        return void save(true)
+        return void save(active, true)
       case 'export-pdf':
         return void exportPdf()
       case 'export-style':
@@ -234,26 +389,35 @@ async function startEditor(): Promise<void> {
         return toggleView()
       case 'toggle-vim':
         return toggleVim()
+      case 'close-tab':
+        return void closeTab(active)
+      case 'next-tab':
+        return stepTab(1)
+      case 'prev-tab':
+        return stepTab(-1)
     }
   })
 
-  api.onSaveAndClose(async () => {
-    if (await save()) api.closeConfirmed()
-  })
   api.onSettingsChanged((s) => {
     settings = s
     applySettings()
   })
   api.onStylesChanged(() => void reloadStyles())
   docHandler = (doc) => {
-    docPath = doc.path
-    savedContent = doc.content
-    editor.setDoc(doc.content)
-    api.setDirty(false)
-    scheduleRender(0)
+    const existing = tabs.find((t) => t.id === doc.tabId)
+    const tab: Tab = existing ?? { id: doc.tabId, path: null, savedContent: '', dirty: false, snapshot: editor.newSnapshot('') }
+    if (!existing) tabs = [...tabs, tab]
+    if (active && active !== tab) active.snapshot = editor.snapshot()
+    tab.path = doc.path
+    tab.snapshot = editor.newSnapshot(doc.content)
+    // 改行コードはエディタが \n にそろえるので、比べる相手もエディタを通した内容にする
+    tab.savedContent = tab.snapshot.state.doc.toString()
+    tab.dirty = false
+    api.setDirty(tab.id, false)
+    show(tab)
     editor.focus()
   }
 
   await reloadStyles()
-  if (queuedDoc) docHandler(queuedDoc)
+  queuedDocs.splice(0).forEach((doc) => docHandler!(doc))
 }

@@ -15,6 +15,7 @@
   --ed-string: #2e7d32;
   --ed-number: #b0581c;
   --ed-active: rgba(59, 111, 216, 0.06);
+  --tab-dim: #5f5f66;
   --ed-selection: rgba(59, 111, 216, 0.22);
 }
 @media (prefers-color-scheme: dark) {
@@ -33,6 +34,7 @@
     --ed-string: #98c379;
     --ed-number: #e5a35a;
     --ed-active: rgba(255, 255, 255, 0.04);
+    --tab-dim: #a9adb6;
     --ed-selection: rgba(107, 155, 255, 0.3);
   }
 }
@@ -56,6 +58,27 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); f
 #toolbar button:hover { border-color: var(--accent); }
 #toolbar button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
 #font-size { width: 56px; }
+
+/* タブ列 */
+#tabbar { display: flex; flex: 0 0 32px; background: var(--bg-bar); border-bottom: 1px solid var(--border); user-select: none; }
+.tab-strip { display: flex; flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.tab-strip::-webkit-scrollbar { display: none; }
+.tab {
+  display: flex; align-items: center; gap: 6px; flex: 0 0 auto; max-width: 260px;
+  padding: 0 6px 0 12px; border-right: 1px solid var(--border); cursor: default; color: var(--tab-dim);
+}
+.tab:hover { background: var(--ed-active); }
+.tab.active { background: var(--bg); color: var(--fg); box-shadow: inset 0 2px 0 var(--accent); }
+.tab.dragging { opacity: .7; }
+.tab-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab-folder { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; opacity: .8; }
+.tab-close, .tab-add { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.tab-close { flex: 0 0 18px; height: 18px; border-radius: 4px; line-height: 18px; }
+.tab-close::before { content: "×"; font-size: 15px; }
+/* 未保存は●。マウスを乗せると×に変わる */
+.tab.dirty:not(:hover) .tab-close::before { content: "●"; font-size: 11px; }
+.tab-close:hover, .tab-add:hover { background: var(--border); }
+.tab-add { flex: 0 0 32px; }
 
 #panes { flex: 1; display: flex; min-height: 0; }
 #editor-pane { flex: 0 0 var(--split, 50%); min-width: 0; overflow: hidden; }
