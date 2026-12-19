@@ -189,6 +189,8 @@ export class Preview {
     const base = this.host.getBoundingClientRect().top - this.host.scrollTop
     return Array.from(this.body.querySelectorAll<HTMLElement>('[data-line]'))
       .map((el) => ({ line: Number(el.dataset.line), top: el.getBoundingClientRect().top - base }))
+      // 先頭の行は紙の上端に対応させる（最初の段落に合わせると、紙の上の余白が隠れる）
+      .filter((a) => a.line > 0)
       .sort((a, b) => a.line - b.line)
   }
 
