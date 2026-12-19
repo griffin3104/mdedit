@@ -16,6 +16,7 @@ const api: Api = {
   importStyle: () => ipcRenderer.invoke('style:import'),
   exportStyle: (name, css) => ipcRenderer.invoke('style:export', name, css),
   onStylesChanged: (cb) => on('style:changed', cb),
+  confirmUnsavedPdf: () => ipcRenderer.invoke('pdf:confirm-unsaved'),
   exportPdf: (html, css, errs) => ipcRenderer.invoke('pdf:export', html, css, errs),
   onMenu: (cb) => on('menu', cb),
   onSaveAndClose: (cb) => on('doc:save-and-close', cb),

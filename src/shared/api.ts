@@ -53,6 +53,8 @@ export interface Api {
   importStyle(): Promise<string | null>
   exportStyle(name: string, css: string): Promise<boolean>
   onStylesChanged(cb: () => void): void
+  /** 未保存のままPDFにしようとしたときの確認 */
+  confirmUnsavedPdf(): Promise<'save' | 'skip' | 'cancel'>
   exportPdf(html: string, css: string, mermaidErrors: number): Promise<string | null>
   onMenu(cb: (cmd: MenuCommand) => void): void
   onSaveAndClose(cb: () => void): void

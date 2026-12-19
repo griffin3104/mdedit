@@ -313,6 +313,20 @@ ipcMain.handle('style:export', async (e, name: string, css: string) => {
 
 // ---------- PDF ----------
 
+ipcMain.handle('pdf:confirm-unsaved', async (e) => {
+  const win = senderWindow(e)
+  const d = docs.get(win.id)
+  const c = await dialog.showMessageBox(win, {
+    type: 'warning',
+    buttons: ['保存して書き出す', '保存せずに書き出す', 'キャンセル'],
+    defaultId: 0,
+    cancelId: 2,
+    message: `「${d?.path ? path.basename(d.path) : '無題'}」に保存していない変更があります。`,
+    detail: '保存せずに書き出すと、PDFには今の内容が入りますが、元のファイルは変わりません。'
+  })
+  return (['save', 'skip', 'cancel'] as const)[c.response]
+})
+
 ipcMain.handle('pdf:export', async (e, html: string, css: string, mermaidErrors: number) => {
   const win = senderWindow(e)
   const d = docs.get(win.id)!

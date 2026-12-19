@@ -189,6 +189,12 @@ async function startEditor(): Promise<void> {
   const toggleVim = () => update({ vim: !settings.vim })
 
   async function exportPdf(): Promise<void> {
+    if (editor.getDoc() !== savedContent) {
+      const choice = await api.confirmUnsavedPdf()
+      if (choice === 'cancel') return
+      // 保存先の選択をやめたときは、PDFの書き出しもやめる
+      if (choice === 'save' && !(await save())) return
+    }
     // 入力のみ表示でも、プレビューと同じ描画でPDFにする
     await preview.render(editor.getDoc(), docPath)
     const p = await api.exportPdf(preview.snapshotHtml(), currentStyle().css, preview.mermaidErrors)
