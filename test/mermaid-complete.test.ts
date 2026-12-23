@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { EditorState } from '@codemirror/state'
 import { CompletionContext } from '@codemirror/autocomplete'
-import { mermaidCompletion, mermaidBlockAt } from '../src/renderer/src/mermaidComplete'
+import { DIAGRAMS, mermaidCompletion, mermaidBlockAt } from '../src/renderer/src/mermaidComplete'
 
 function at(doc: string) {
   const pos = doc.indexOf('|')
@@ -28,5 +28,8 @@ describe('Mermaid補完', () => {
   it('閉じたブロックの後は対象外', () => {
     const { state, pos } = at('```mermaid\ngraph TD\n```\nsub|')
     expect(mermaidBlockAt(state, pos)).toBeNull()
+  })
+  it('ひな形に、挿入すると空になる穴（数字だけの ${40}）がない', () => {
+    for (const [kw, , snippet] of DIAGRAMS) expect(snippet, kw).not.toMatch(/\$\{\d+\}/)
   })
 })

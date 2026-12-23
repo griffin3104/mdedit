@@ -86,6 +86,8 @@ export class Editor {
         highlightActiveLineGutter(),
         highlightActiveLine(),
         drawSelection(),
+        // ひな形の同じ名前の穴（クラス名など）をまとめて書き換えられるようにする
+        EditorState.allowMultipleSelections.of(true),
         history(),
         indentOnInput(),
         bracketMatching(),

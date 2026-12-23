@@ -2,22 +2,26 @@
 import { snippetCompletion, type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete'
 import type { EditorState } from '@codemirror/state'
 
-const DIAGRAMS: Array<[string, string, string]> = [
+/**
+ * ひな形の穴は ${文字}。数字だけの ${40} は「40番目の穴」と解釈されて空になるので、
+ * 数字を入れるひな形では全部の穴に ${番号:文字} と番号を付ける。
+ */
+export const DIAGRAMS: Array<[string, string, string]> = [
   ['flowchart', 'フローチャート', 'flowchart ${TD}\n\tA[開始] --> B{判定}\n\tB -->|Yes| C[処理]\n\tB -->|No| D[終了]${}'],
-  ['sequenceDiagram', 'シーケンス図', 'sequenceDiagram\n\tparticipant ${A}\n\tparticipant ${B}\n\tA->>B: ${メッセージ}\n\tB-->>A: ${応答}'],
+  ['sequenceDiagram', 'シーケンス図', 'sequenceDiagram\n\tparticipant A as ${利用者}\n\tparticipant B as ${システム}\n\tA->>B: ${メッセージ}\n\tB-->>A: ${応答}'],
   ['classDiagram', 'クラス図', 'classDiagram\n\tclass ${Animal} {\n\t\t+String name\n\t\t+move()\n\t}\n\t${Animal} <|-- ${Dog}'],
   ['stateDiagram-v2', '状態遷移図', 'stateDiagram-v2\n\t[*] --> ${待機}\n\t${待機} --> ${実行中}: ${開始}\n\t${実行中} --> [*]'],
   ['erDiagram', 'ER図', 'erDiagram\n\t${CUSTOMER} ||--o{ ${ORDER} : places\n\t${ORDER} {\n\t\tint id\n\t\tstring status\n\t}'],
   ['gantt', 'ガントチャート', 'gantt\n\ttitle ${計画}\n\tdateFormat YYYY-MM-DD\n\tsection ${フェーズ1}\n\t${作業A} :a1, ${2026-01-01}, ${7d}\n\t${作業B} :after a1, ${5d}'],
-  ['pie', '円グラフ', 'pie title ${タイトル}\n\t"${A}" : ${40}\n\t"${B}" : ${60}'],
-  ['journey', 'ユーザージャーニー', 'journey\n\ttitle ${タイトル}\n\tsection ${セクション}\n\t\t${行動}: ${5}: ${人}'],
+  ['pie', '円グラフ', 'pie title ${1:タイトル}\n\t"${2:A}" : ${3:40}\n\t"${4:B}" : ${5:60}'],
+  ['journey', 'ユーザージャーニー', 'journey\n\ttitle ${1:タイトル}\n\tsection ${2:セクション}\n\t\t${3:行動}: ${4:5}: ${5:人}'],
   ['gitGraph', 'Gitグラフ', 'gitGraph\n\tcommit\n\tbranch ${develop}\n\tcommit\n\tcheckout main\n\tmerge ${develop}'],
   ['mindmap', 'マインドマップ', 'mindmap\n\troot((${中心}))\n\t\t${枝1}\n\t\t\t${葉}\n\t\t${枝2}'],
-  ['timeline', 'タイムライン', 'timeline\n\ttitle ${タイトル}\n\t${1600} : ${関ヶ原の戦い}\n\t${1603} : ${江戸幕府}'],
+  ['timeline', 'タイムライン', 'timeline\n\ttitle ${1:タイトル}\n\t${2:1600} : ${3:関ヶ原の戦い}\n\t${4:1603} : ${5:江戸幕府}'],
   ['quadrantChart', '4象限チャート', 'quadrantChart\n\ttitle ${タイトル}\n\tx-axis ${低} --> ${高}\n\ty-axis ${低} --> ${高}\n\t${項目}: [${0.3}, ${0.6}]'],
-  ['xychart-beta', 'XYチャート', 'xychart-beta\n\ttitle "${タイトル}"\n\tx-axis [${a, b, c}]\n\ty-axis "${値}" 0 --> ${100}\n\tbar [${10, 50, 80}]'],
-  ['block-beta', 'ブロック図', 'block-beta\n\tcolumns ${3}\n\t${a} ${b} ${c}'],
-  ['sankey-beta', 'サンキー図', 'sankey-beta\n\t${A},${B},${10}']
+  ['xychart-beta', 'XYチャート', 'xychart-beta\n\ttitle "${1:タイトル}"\n\tx-axis [${2:a, b, c}]\n\ty-axis "${3:値}" 0 --> ${4:100}\n\tbar [${5:10, 50, 80}]'],
+  ['block-beta', 'ブロック図', 'block-beta\n\tcolumns ${1:3}\n\t${2:a} ${3:b} ${4:c}'],
+  ['sankey-beta', 'サンキー図', 'sankey-beta\n\t${1:A},${2:B},${3:10}']
 ]
 
 const KEYWORDS: Record<string, string[]> = {
