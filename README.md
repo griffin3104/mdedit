@@ -1,6 +1,8 @@
 # mdedit
 
 Mermaid対応のMarkdownプレビュー付きエディタ（Electron / macOS・Windows）。
+**使い方は [MANUAL.md](MANUAL.md) を参照。**
+
 用語は [CONTEXT.md](CONTEXT.md)、設計判断は [docs/adr](docs/adr) を参照。
 
 ## 主な機能
