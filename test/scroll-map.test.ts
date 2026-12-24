@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { keepVisible, lineToTop } from '../src/renderer/src/scrollMap'
+import { previousSvg } from '../src/renderer/src/mermaidHistory'
+import { keepRangeVisible, keepVisible, lineToTop } from '../src/renderer/src/scrollMap'
 import { renderMarkdown } from '../src/renderer/src/markdown'
 
 describe('スクロール連動', () => {
@@ -24,5 +25,23 @@ describe('スクロール連動', () => {
     const html = renderMarkdown('---\ncover: true\ntitle: T\n---\n# 本文\n', { image: (x) => x, embed: (x) => x }).html
     expect(html).toContain('data-end-line="4"')
     expect(html).toContain('data-line="4"')
+  })
+  it('図を編集中は、図の全体が入るところまで動かす', () => {
+    expect(keepRangeVisible(0, 300, 700, 800)).toBe(0)
+    expect(keepRangeVisible(0, 600, 1000, 800)).toBe(200)
+    expect(keepRangeVisible(700, 600, 1000, 800)).toBe(600)
+  })
+})
+
+describe('書きかけの図の代わりに出す直前の図', () => {
+  const before = ['a', 'b', 'c'].map((code) => ({ code, svg: code.toUpperCase() }))
+  it('書き換えた図には、その図の直前のものを出す', () => {
+    expect(previousSvg(before, ['a', 'b!', 'c'], 1)).toBe('B')
+  })
+  it('図が増減しても、別の図は出さない', () => {
+    expect(previousSvg(before, ['a', 'new', 'b', 'c'], 1)).toBe('')
+    expect(previousSvg(before, ['a', 'c!'], 1)).toBe('B')
+    expect(previousSvg(before, ['b', 'c'], 1)).toBe('C')
+    expect(previousSvg([], ['x'], 0)).toBe('')
   })
 })

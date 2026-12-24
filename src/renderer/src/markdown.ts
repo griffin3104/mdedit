@@ -180,7 +180,7 @@ export function createMarkdown(assets: AssetResolver, onFrontMatter: (src: strin
   r.fence = (tokens, idx, opts, env, self) => {
     const t = tokens[idx]
     if (t.info.trim().split(/\s+/)[0] === 'mermaid') {
-      const line = t.map ? ` data-line="${t.map[0]}"` : ''
+      const line = t.map ? ` data-line="${t.map[0]}" data-end-line="${t.map[1]}"` : ''
       const list: string[] = ((env as { mermaid?: string[] }).mermaid ??= [])
       list.push(t.content)
       return `<div class="mermaid"${line} data-mermaid-id="${list.length - 1}"></div>\n`

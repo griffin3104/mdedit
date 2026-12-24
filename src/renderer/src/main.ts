@@ -176,6 +176,7 @@ async function startEditor(): Promise<void> {
   function show(tab: Tab): void {
     active = tab
     switching = true
+    preview.reset()
     editor.restore(tab.snapshot)
     api.tabActivated(tab.id)
     drawTabs()
@@ -355,10 +356,13 @@ async function startEditor(): Promise<void> {
     // 入力のみ表示でも、プレビューと同じ描画でPDFにする
     activate(tab)
     clearTimeout(renderTimer)
-    await preview.render(editor.getDoc(), tab.path)
+    // 途中で別の描画に追い越されたら、描き直す
+    while (!(await preview.render(editor.getDoc(), tab.path, true)) && tab === active);
     switching = false
     if (tab !== active) return toast('タブが切り替わったため、PDFの書き出しをやめました')
     const p = await api.exportPdf(tab.id, preview.snapshotHtml(), currentStyle().css, preview.mermaidErrors)
+    // 書きかけの図があれば、画面には直前の図を戻す
+    if (preview.mermaidErrors) scheduleRender(0)
     if (p) toast(`PDFを書き出しました: ${p}`)
   }
 

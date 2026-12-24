@@ -30,3 +30,8 @@ const BELOW = 0.25
 export function keepVisible(target: number, caretTop: number, height: number): number {
   return Math.min(caretTop, Math.max(target, caretTop - height * (1 - BELOW)))
 }
+
+/** 図のように、行と位置が細かく対応しないものを編集しているとき。全体（top〜bottom）が入るところまでずらす */
+export function keepRangeVisible(target: number, top: number, bottom: number, height: number): number {
+  return Math.min(top, Math.max(target, bottom - height))
+}

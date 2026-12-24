@@ -4,7 +4,8 @@ import { mermaidThemeFromCss, type MermaidThemeConfig } from './mermaidTheme'
 import { assetUrl } from '../../shared/api'
 import { pageMargins } from './pageMargin'
 import { COVER_PREVIEW_CSS, parseFrontMatter } from './cover'
-import { keepVisible, lineToTop, type Anchor } from './scrollMap'
+import { previousSvg, type DrawnDiagram } from './mermaidHistory'
+import { keepRangeVisible, keepVisible, lineToTop, type Anchor } from './scrollMap'
 import type { Caret } from './editor'
 
 type Mermaid = typeof import('mermaid').default
@@ -45,6 +46,10 @@ const BASE_CSS = `
 .markdown-body div[style*="break-before"]:empty {
   height: 0; margin: 1.5em 0; border: 0; border-top: 2px dashed rgba(74, 123, 208, .45);
 }
+/* 書きかけの図。直前の図を薄く残し、高さを変えずにエラーを重ねる */
+.mermaid-stale > svg { opacity: .4; }
+.mermaid-note { position: sticky; top: 8px; height: 0; z-index: 1; }
+.mermaid-note > .mermaid-error { margin: 0 !important; max-height: 12em; overflow: auto; text-align: left; }
 `
 
 export class Preview {
@@ -57,6 +62,7 @@ export class Preview {
   private css = ''
   private theme: MermaidThemeConfig = { theme: 'default', themeVariables: {} }
   private svgCache = new Map<string, string>()
+  private drawn: DrawnDiagram[] = []
   mermaidErrors = 0
 
   constructor(
@@ -103,49 +109,80 @@ export class Preview {
     return this.css
   }
 
-  async render(src: string, docPath: string | null): Promise<void> {
+  /** 別の文書に切り替える前に呼ぶ。前の文書の図を引き継がない */
+  reset(): void {
+    renderSeq++
+    this.drawn = []
+  }
+
+  /**
+   * 描き終えてから一度に差し替える（途中で高さが縮むと、スクロール位置がずれるため）。
+   * 書きかけで描けない図は、直前の図を残してエラーを重ねる。strict のときは残さない（PDF用）。
+   * 途中で次の描画に追い越されたら、何も変えずに false を返す。
+   */
+  async render(src: string, docPath: string | null, strict = false): Promise<boolean> {
     const seq = ++renderSeq
     const out = renderMarkdown(src, {
       image: (s) => assetUrl(docPath, 'rel', s),
       embed: (n) => assetUrl(docPath, 'embed', n)
     })
-    this.body.innerHTML = out.html
-    const nodes = Array.from(this.body.querySelectorAll<HTMLElement>('.mermaid[data-mermaid-id]'))
+    const next = document.createElement('div')
+    next.innerHTML = out.html
+    const nodes = Array.from(next.querySelectorAll<HTMLElement>('.mermaid[data-mermaid-id]'))
+    const drawn: DrawnDiagram[] = out.mermaid.map((code) => ({ code, svg: '' }))
     let errors = 0
     if (nodes.length) {
       const mermaid = await loadMermaid()
+      if (seq !== renderSeq) return false
       mermaid.initialize({
         startOnLoad: false,
         securityLevel: 'strict',
+        suppressErrorRendering: true,
         theme: this.theme.theme as never,
         themeVariables: this.theme.themeVariables
       })
       for (const node of nodes) {
-        const code = out.mermaid[Number(node.dataset.mermaidId)] ?? ''
-        const key = code
-        let svg = this.svgCache.get(key)
+        const id = Number(node.dataset.mermaidId)
+        const code = out.mermaid[id] ?? ''
+        let svg = this.svgCache.get(code)
         if (!svg) {
           try {
-            svg = (await mermaid.render(`mmd-${seq}-${node.dataset.mermaidId}`, code)).svg
-            this.svgCache.set(key, svg)
+            svg = (await mermaid.render(`mmd-${seq}-${id}`, code)).svg
+            if (seq !== renderSeq) return false
+            this.svgCache.set(code, svg)
           } catch (err) {
+            if (seq !== renderSeq) return false
             errors++
-            if (seq !== renderSeq) return
-            const pre = document.createElement('pre')
-            pre.className = 'mermaid-error'
-            pre.textContent = `Mermaidの書き方に誤りがあります:\n${err instanceof Error ? err.message : String(err)}`
-            node.replaceChildren(pre)
+            const last = previousSvg(this.drawn, out.mermaid, id)
+            if (drawn[id]) drawn[id].svg = last
+            this.showError(node, err, strict ? '' : last)
             continue
           }
         }
-        if (seq !== renderSeq) return
+        if (drawn[id]) drawn[id].svg = svg
         node.innerHTML = svg
       }
       // キャッシュが膨らみすぎないように
       if (this.svgCache.size > 200) this.svgCache.clear()
     }
+    this.drawn = drawn
+    this.body.replaceChildren(...next.childNodes)
     this.mermaidErrors = errors
     this.syncBackground()
+    return true
+  }
+
+  private showError(node: HTMLElement, err: unknown, lastSvg: string): void {
+    const pre = document.createElement('pre')
+    pre.className = 'mermaid-error'
+    pre.textContent = `Mermaidの書き方に誤りがあります:\n${err instanceof Error ? err.message : String(err)}`
+    if (!lastSvg) return node.replaceChildren(pre)
+    node.classList.add('mermaid-stale')
+    node.innerHTML = lastSvg
+    const note = document.createElement('div')
+    note.className = 'mermaid-note'
+    note.append(pre)
+    node.prepend(note)
   }
 
   /** 本文（なければ html/body）の背景色を紙全体に広げる */
@@ -200,7 +237,12 @@ export class Preview {
       head.push({ line: start, top: cover.getBoundingClientRect().bottom - base })
     }
     const list = Array.from(this.body.querySelectorAll<HTMLElement>('[data-line]'))
-      .map((el) => ({ line: Number(el.dataset.line), top: el.getBoundingClientRect().top - base }))
+      .flatMap((el) => {
+        const r = el.getBoundingClientRect()
+        const at = { line: Number(el.dataset.line), top: r.top - base }
+        // 図は終わりの位置も目印にする
+        return el.dataset.endLine ? [at, { line: Number(el.dataset.endLine), top: r.bottom - base }] : [at]
+      })
       .filter((a) => a.line > start)
       .sort((a, b) => a.line - b.line)
     return [...head, ...list]
@@ -216,8 +258,36 @@ export class Preview {
     const list = this.anchors()
     const height = this.host.clientHeight
     let top = lineToTop(list, line, { line: totalLines, top: this.host.scrollHeight - height })
-    if (caret) top = keepVisible(top, this.caretTop(list, caret, totalLines), height)
+    if (caret) {
+      const diagram = this.diagramAt(caret.line)
+      const r = diagram?.getBoundingClientRect()
+      const base = this.contentBase()
+      top =
+        r && r.height > 0 && r.height <= height
+          ? keepRangeVisible(top, r.top - base, r.bottom - base, height)
+          : keepVisible(top, (diagram && this.labelTop(diagram, caret.text)) ?? this.caretTop(list, caret, totalLines), height)
+    }
     this.host.scrollTop = top
+  }
+
+  /** その行を含むMermaidの図 */
+  private diagramAt(line: number): HTMLElement | null {
+    const all = Array.from(this.body.querySelectorAll<HTMLElement>('.mermaid[data-end-line]'))
+    return all.find((el) => Number(el.dataset.line) <= line && line < Number(el.dataset.endLine)) ?? null
+  }
+
+  /** 図の中で、その行に書いてある文字が出ている位置。見つからなければ null */
+  private labelTop(diagram: HTMLElement, text: string): number | null {
+    let best: Element | null = null
+    let length = 1
+    for (const el of diagram.querySelectorAll('svg *:not(style)')) {
+      const label = el.childElementCount ? '' : (el.textContent ?? '').trim()
+      if (label.length > length && text.includes(label)) {
+        best = el
+        length = label.length
+      }
+    }
+    return best && best.getBoundingClientRect().top - this.contentBase()
   }
 
   private caretTop(list: Anchor[], caret: Caret, totalLines: number): number {
