@@ -34,7 +34,7 @@ const GUTTER = 24
  */
 const BASE_CSS = `
 :host { display: block; }
-.sheet { padding: ${GUTTER}px; }
+.sheet { box-sizing: border-box; width: max-content; min-width: 100%; padding: ${GUTTER}px; }
 .page {
   box-sizing: border-box; width: 210mm; min-height: 297mm; margin: 0 auto;
   background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.25);
@@ -64,10 +64,12 @@ export class Preview {
   private svgCache = new Map<string, string>()
   private drawn: DrawnDiagram[] = []
   mermaidErrors = 0
+  /** 指定の倍率。0 は幅に合わせる */
+  private zoom = 0
 
   constructor(
     host: HTMLElement,
-    private handlers: { onWikilink: (name: string) => void }
+    private handlers: { onWikilink: (name: string) => void; onZoom: (scale: number, fit: boolean) => void }
   ) {
     this.host = host
     this.root = host.attachShadow({ mode: 'open' })
@@ -194,12 +196,34 @@ export class Preview {
     this.page.style.background = opaque(this.body) || opaque(this.doc) || ''
   }
 
-  /** プレビュー欄が紙より狭いときは紙ごと縮小する（折り返し位置は変わらない） */
+  /** 紙ごと拡大・縮小する（折り返し位置は変わらない）。「幅に合わせる」は、欄が紙より狭いときだけ縮める */
   private fitPage(): void {
     const avail = this.host.clientWidth - GUTTER * 2
     if (avail <= 0) return
-    const z = Math.min(1, avail / A4_WIDTH_PX)
-    this.page.style.zoom = z < 1 ? String(z) : ''
+    const z = this.zoom || Math.min(1, avail / A4_WIDTH_PX)
+    this.page.style.zoom = z === 1 ? '' : String(z)
+    this.handlers.onZoom(z, !this.zoom)
+  }
+
+  /** 今の実際の倍率 */
+  get scale(): number {
+    return Number(this.page.style.zoom) || 1
+  }
+
+  /** 倍率を変える。at（画面上の位置）にあるものは、その場に留める。省くと欄の左端が基準（中央だと行の頭が隠れる） */
+  setZoom(zoom: number, at?: { x: number; y: number }): void {
+    if (zoom === this.zoom) return
+    const box = this.host.getBoundingClientRect()
+    const x = at?.x ?? box.left
+    const y = at?.y ?? box.top + this.host.clientHeight / 2
+    const before = this.page.getBoundingClientRect()
+    const old = this.scale
+    this.zoom = zoom
+    this.fitPage()
+    const after = this.page.getBoundingClientRect()
+    const ratio = this.scale / old
+    this.host.scrollLeft += after.left + (x - before.left) * ratio - x
+    this.host.scrollTop += after.top + (y - before.top) * ratio - y
   }
 
   /** PDF用に描画済みのHTML */

@@ -18,7 +18,13 @@
         <div class="group">
           <label>スタイル <select id="style-select"></select></label>
         </div>
-        <div class="group right">
+        <div class="group right" id="zoom-group" role="group" aria-label="プレビューの倍率">
+          <button id="btn-zoom-out" title="プレビューを縮小（Ctrl/⌘+Alt/⌥+−）" aria-label="プレビューを縮小">−</button>
+          <button id="btn-zoom-value" title="実寸（100%）にする"></button>
+          <button id="btn-zoom-in" title="プレビューを拡大（Ctrl/⌘+Alt/⌥+＋）" aria-label="プレビューを拡大">＋</button>
+          <button id="btn-zoom-fit" title="プレビュー欄の幅に合わせる（Ctrl/⌘+Alt/⌥+0）">幅に合わせる</button>
+        </div>
+        <div class="group">
           <button id="btn-pdf" class="primary" title="PDFをエクスポート（Ctrl/⌘+P）">PDF</button>
         </div>
       </header>

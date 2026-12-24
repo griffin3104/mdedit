@@ -4,6 +4,7 @@ import { TabBar, moveItem } from './tabs'
 import { Preview } from './preview'
 import { COVER_PRINT_CSS } from './cover'
 import { fillStyleSelect, resolveStyle } from './styleList'
+import { stepZoom, validZoom, wheelZoom } from './zoom'
 import { startSettings } from './settingsWindow'
 import { DEFAULT_SETTINGS, type AppSettings, type LoadedDocument, type MenuCommand, type UserStyle } from '../../shared/api'
 
@@ -139,9 +140,66 @@ async function startEditor(): Promise<void> {
     onWikilink: async (name) => {
       if (!active?.path) return toast('ウィキリンクを開くには、先にファイルを保存してください')
       if (!(await api.openWikilink(active.id, name))) toast(`「${name}.md」が同じフォルダに見つかりません`)
+    },
+    onZoom: (scale, fit) => {
+      $('btn-zoom-value').textContent = `${Math.round(scale * 100)}%`
+      $('btn-zoom-fit').setAttribute('aria-pressed', String(fit))
     }
   })
   preview.host.addEventListener('scroll', () => syncScroll('preview'))
+
+  // ---------- プレビューの倍率 ----------
+
+  let zoomTimer: number | undefined
+
+  /** at はマウスの位置。省くと、編集中の行に合わせ直す */
+  function zoomPreview(zoom: number, at?: { x: number; y: number }): void {
+    if (settings.viewMode !== 'split') return
+    settings = { ...settings, previewZoom: zoom }
+    // 倍率を変えたことによるスクロールで、エディタを動かさない
+    scrollSource = 'editor'
+    clearTimeout(scrollTimer)
+    scrollTimer = window.setTimeout(() => (scrollSource = null), 120)
+    preview.setZoom(zoom, at)
+    if (!at) syncScroll('editor', true)
+    // ピンチ中に何度も保存しない
+    clearTimeout(zoomTimer)
+    zoomTimer = window.setTimeout(() => api.setSettings({ previewZoom: zoom }), 300)
+  }
+
+  const zoomStep = (dir: 1 | -1) => zoomPreview(stepZoom(preview.scale, dir))
+
+  // トラックパッドのピンチは ctrlKey 付きの wheel として届く
+  preview.host.addEventListener(
+    'wheel',
+    (e) => {
+      if (!e.ctrlKey && !(api.platform === 'darwin' && e.metaKey)) return
+      e.preventDefault()
+      if (e.deltaY) zoomPreview(wheelZoom(preview.scale, e.deltaY), { x: e.clientX, y: e.clientY })
+    },
+    { passive: false }
+  )
+
+  // キーの位置で見る。＋ は配列によって = か ; のキーにあり、Alt を押すと文字も変わるため
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      const mod = api.platform === 'darwin' ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey
+      if (!mod || !e.altKey) return
+      if (['Equal', 'Semicolon', 'NumpadAdd'].includes(e.code)) zoomStep(1)
+      else if (['Minus', 'NumpadSubtract'].includes(e.code)) zoomStep(-1)
+      else if (['Digit0', 'Numpad0'].includes(e.code)) zoomPreview(0)
+      else return
+      e.preventDefault()
+      e.stopPropagation()
+    },
+    true
+  )
+
+  $('btn-zoom-out').addEventListener('click', () => zoomStep(-1))
+  $('btn-zoom-in').addEventListener('click', () => zoomStep(1))
+  $('btn-zoom-value').addEventListener('click', () => zoomPreview(1))
+  $('btn-zoom-fit').addEventListener('click', () => zoomPreview(0))
 
   // ---------- タブ ----------
 
@@ -286,6 +344,8 @@ async function startEditor(): Promise<void> {
     panes.className = settings.viewMode
     panes.style.setProperty('--split', `${clampRatio(settings.splitRatio) * 100}%`)
     btnView.textContent = settings.viewMode === 'split' ? '並べて表示' : '入力のみ'
+    $('zoom-group').style.visibility = settings.viewMode === 'split' ? '' : 'hidden'
+    preview.setZoom(validZoom(settings.previewZoom))
     editor.setVim(settings.vim)
     editor.setFont(settings.fontFamily, settings.fontSize)
     fillStyleSelect(styleSelect, userStyles, settings.styleId)
@@ -399,6 +459,12 @@ async function startEditor(): Promise<void> {
         return toggleView()
       case 'toggle-vim':
         return toggleVim()
+      case 'preview-zoom-in':
+        return zoomStep(1)
+      case 'preview-zoom-out':
+        return zoomStep(-1)
+      case 'preview-zoom-fit':
+        return zoomPreview(0)
       case 'close-tab':
         return void closeTab(active)
       case 'next-tab':

@@ -10,6 +10,8 @@ export interface AppSettings {
   vim: boolean
   /** 並べて表示のときのエディタの幅（全体に対する割合 0〜1） */
   splitRatio: number
+  /** プレビューの倍率（1 が A4 の実寸）。0 は幅に合わせる */
+  previewZoom: number
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -18,7 +20,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   viewMode: 'split',
   styleId: 'builtin:paper',
   vim: false,
-  splitRatio: 0.5
+  splitRatio: 0.5,
+  previewZoom: 0
 }
 
 /** ドキュメントを開く指示。tabId が既にあるタブなら、そのタブに読み込む */
@@ -41,6 +44,9 @@ export type MenuCommand =
   | 'import-style'
   | 'toggle-view'
   | 'toggle-vim'
+  | 'preview-zoom-in'
+  | 'preview-zoom-out'
+  | 'preview-zoom-fit'
   | 'close-tab'
   | 'next-tab'
   | 'prev-tab'
