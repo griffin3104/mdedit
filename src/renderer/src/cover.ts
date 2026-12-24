@@ -28,8 +28,8 @@ function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 }
 
-/** 表紙のHTML。表紙を付けないときは空文字 */
-export function coverHtml(fm: FrontMatter): string {
+/** 表紙のHTML。表紙を付けないときは空文字。endLine はフロントマターの次の行（スクロール連動用） */
+export function coverHtml(fm: FrontMatter, endLine = 0): string {
   if (!/^(true|yes|on)$/i.test(fm.cover ?? '') || !fm.title) return ''
   const item = (key: string) => {
     if (!fm[key]) return ''
@@ -41,7 +41,7 @@ export function coverHtml(fm: FrontMatter): string {
     return inner && `<div class="cover-${name}">${inner}</div>`
   }
   return (
-    '<section class="cover">' +
+    `<section class="cover" data-end-line="${endLine}">` +
     group('head', ['title', 'subtitle']) +
     group('foot', ['company', 'organization', 'author', 'date', 'version']) +
     '</section>\n'

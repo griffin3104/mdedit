@@ -31,6 +31,8 @@ export interface EditorOptions {
   parent: HTMLElement
   onChange: (doc: string) => void
   onScroll: () => void
+  /** 入力を伴わないカーソルの移動 */
+  onCaretMove: () => void
   onSave: () => void
   /** :q（force は :q!） */
   onClose: (force: boolean) => void
@@ -40,6 +42,13 @@ export interface EditorOptions {
   onNewTab: () => void
   /** gt / gT */
   onStepTab: (step: 1 | -1) => void
+}
+
+export interface Caret {
+  /** 行（0始まり。折り返した行の途中なら小数） */
+  line: number
+  /** その行の文字 */
+  text: string
 }
 
 /** 裏に回ったタブの状態。Undoの履歴とカーソルは state が持つ */
@@ -101,6 +110,7 @@ export class Editor {
         this.fontConf.of(this.fontExt),
         EditorView.updateListener.of((u) => {
           if (u.docChanged) this.opts.onChange(u.state.doc.toString())
+          else if (u.selectionSet) this.opts.onCaretMove()
         })
       ]
     })
@@ -151,6 +161,19 @@ export class Editor {
     const block = v.lineBlockAtHeight(top)
     const line = v.state.doc.lineAt(block.from).number - 1
     return line + Math.min(1, Math.max(0, (top - block.top) / Math.max(1, block.height)))
+  }
+
+  /** カーソルの位置。エディタの画面の外にあるときは null */
+  caret(): Caret | null {
+    const v = this.view
+    const head = v.state.selection.main.head
+    const box = v.scrollDOM.getBoundingClientRect()
+    const at = v.coordsAtPos(head)
+    if (!at || at.top < box.top - 1 || at.bottom > box.bottom + 1) return null
+    const line = v.state.doc.lineAt(head)
+    const block = v.lineBlockAt(head)
+    const within = (at.top - v.documentTop - block.top) / Math.max(1, block.height)
+    return { line: line.number - 1 + Math.min(1, Math.max(0, within)), text: line.text }
   }
 
   /** 指定行（0始まり、小数あり）を上端にスクロール */

@@ -79,6 +79,7 @@ async function startEditor(): Promise<void> {
   let renderTimer: number | undefined
   let scrollSource: 'editor' | 'preview' | null = null
   let scrollTimer: number | undefined
+  let caretFrame = 0
 
   const toast = (msg: string) => {
     toastEl.textContent = msg
@@ -119,6 +120,11 @@ async function startEditor(): Promise<void> {
       scheduleRender()
     },
     onScroll: () => syncScroll('editor'),
+    onCaretMove: () => {
+      // エディタの更新が終わって、位置を測れるようになってから
+      cancelAnimationFrame(caretFrame)
+      caretFrame = requestAnimationFrame(() => syncScroll('editor'))
+    },
     onSave: () => void save(),
     onClose: (force) => void closeTab(active, force),
     onSaveAndClose: async () => {
@@ -267,7 +273,7 @@ async function startEditor(): Promise<void> {
     clearTimeout(scrollTimer)
     scrollTimer = window.setTimeout(() => (scrollSource = null), 120)
     const total = editor.view.state.doc.lines
-    if (from === 'editor') preview.scrollToLine(editor.topLine(), total)
+    if (from === 'editor') preview.scrollToLine(editor.topLine(), total, editor.caret())
     else editor.scrollToLine(preview.topLine(total))
   }
 

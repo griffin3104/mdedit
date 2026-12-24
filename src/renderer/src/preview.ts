@@ -3,7 +3,9 @@ import { renderMarkdown } from './markdown'
 import { mermaidThemeFromCss, type MermaidThemeConfig } from './mermaidTheme'
 import { assetUrl } from '../../shared/api'
 import { pageMargins } from './pageMargin'
-import { COVER_PREVIEW_CSS } from './cover'
+import { COVER_PREVIEW_CSS, parseFrontMatter } from './cover'
+import { keepVisible, lineToTop, type Anchor } from './scrollMap'
+import type { Caret } from './editor'
 
 type Mermaid = typeof import('mermaid').default
 let mermaidLib: Promise<Mermaid> | null = null
@@ -185,29 +187,49 @@ export class Preview {
 
   // ---------- スクロール連動 ----------
 
-  private anchors(): Array<{ line: number; top: number }> {
-    const base = this.host.getBoundingClientRect().top - this.host.scrollTop
-    return Array.from(this.body.querySelectorAll<HTMLElement>('[data-line]'))
+  private anchors(): Anchor[] {
+    const base = this.contentBase()
+    // 先頭の行は紙の上端に対応させる（最初の段落に合わせると、紙の上の余白が隠れる）
+    let start = 0
+    const head: Anchor[] = []
+    // 表紙があるときは、フロントマターの次の行を本文の紙の上端に対応させる
+    const cover = this.body.querySelector<HTMLElement>('.cover')
+    const first = cover?.nextElementSibling
+    if (cover && first) {
+      start = Number(cover.dataset.endLine)
+      head.push({ line: start, top: cover.getBoundingClientRect().bottom - base })
+    }
+    const list = Array.from(this.body.querySelectorAll<HTMLElement>('[data-line]'))
       .map((el) => ({ line: Number(el.dataset.line), top: el.getBoundingClientRect().top - base }))
-      // 先頭の行は紙の上端に対応させる（最初の段落に合わせると、紙の上の余白が隠れる）
-      .filter((a) => a.line > 0)
+      .filter((a) => a.line > start)
       .sort((a, b) => a.line - b.line)
+    return [...head, ...list]
   }
 
-  scrollToLine(line: number, totalLines: number): void {
+  /** スクロール位置0のときの、プレビューの中身の上端 */
+  private contentBase(): number {
+    return this.host.getBoundingClientRect().top - this.host.scrollTop
+  }
+
+  /** 上端の行を合わせる。caret（エディタの画面内にあるカーソル）を渡すと、その行が見えるようにずらす */
+  scrollToLine(line: number, totalLines: number, caret: Caret | null = null): void {
     const list = this.anchors()
-    const end = { line: totalLines, top: this.host.scrollHeight - this.host.clientHeight }
-    let prev = { line: 0, top: 0 }
-    let next = end
-    for (const a of list) {
-      if (a.line <= line) prev = a
-      else {
-        next = a
-        break
-      }
+    const height = this.host.clientHeight
+    let top = lineToTop(list, line, { line: totalLines, top: this.host.scrollHeight - height })
+    if (caret) top = keepVisible(top, this.caretTop(list, caret, totalLines), height)
+    this.host.scrollTop = top
+  }
+
+  private caretTop(list: Anchor[], caret: Caret, totalLines: number): number {
+    const base = this.contentBase()
+    // フロントマターの中なら、表紙に出ているその項目の位置
+    const cover = this.body.querySelector<HTMLElement>('.cover')
+    if (cover && caret.line < Number(cover.dataset.endLine)) {
+      const key = Object.keys(parseFrontMatter(caret.text))[0]
+      const item = key && cover.querySelector(`.cover-${CSS.escape(key)}`)
+      if (item) return item.getBoundingClientRect().top - base
     }
-    const span = Math.max(1, next.line - prev.line)
-    this.host.scrollTop = prev.top + ((line - prev.line) / span) * (next.top - prev.top)
+    return lineToTop(list, caret.line, { line: totalLines, top: this.body.getBoundingClientRect().bottom - base })
   }
 
   topLine(totalLines: number): number {

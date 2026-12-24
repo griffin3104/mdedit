@@ -236,10 +236,10 @@ export interface Rendered {
 export function renderMarkdown(src: string, assets: AssetResolver): Rendered {
   const env: { mermaid?: string[] } = {}
   let cover = ''
-  const body = createMarkdown(assets, (fm) => (cover = coverHtml(parseFrontMatter(fm)))).render(stripComments(src), env)
+  const body = createMarkdown(assets, (fm) => (cover = coverHtml(parseFrontMatter(fm), fm.split('\n').length + 2))).render(stripComments(src), env)
   const raw = cover + body
   const html = getPurifier().sanitize(raw, {
-    ADD_ATTR: ['data-line', 'data-wikilink', 'data-mermaid-id', 'data-callout', 'open', 'target'],
+    ADD_ATTR: ['data-line', 'data-end-line', 'data-wikilink', 'data-mermaid-id', 'data-callout', 'open', 'target'],
     ADD_TAGS: ['details', 'summary'],
     ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto|tel|mdasset|data):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i,
     FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'form', 'base', 'meta', 'link']
